@@ -70,7 +70,7 @@ Configurable thermal thresholds, SSD swap wear warnings, and real-time webhook d
 </p>
 
 ### 10. Menu Bar Extra & Quick Actions
-Left-click a menu bar reading for its resource overview. Right-click or Control-click any reading for settings and inspectors. The status icon also opens this menu. Under **Settings → Menu bar metrics**, enable **System overview** for a dashboard shortcut, or turn off **Status icon**. If all other buttons are unavailable, Osprey shows the status icon so you can reach settings. Select **Spacing** to choose Compact, Standard or Wide gaps between the fixed-width metric columns. Click preference controls to change several settings with the menu open. A green check means Optimal. A red triangle signals Warning or Critical.
+Left-click a menu bar reading for its resource overview. Right-click or Control-click any reading for settings and inspectors. The status icon also opens this menu. Under **Settings → Menu bar metrics**, enable **System overview** for a dashboard shortcut, or turn off **Status icon**. If all other buttons are unavailable, Osprey shows the status icon so you can reach settings. Use the **Spacing** slider to adjust extra space between the fixed-width metric columns from 0 to 24 points. Choose 0 for the tightest layout. Click preference controls to change several settings with the menu open. A green check means Optimal. A red triangle signals Warning or Critical.
 
 ### 11. In-App Software Update Service
 Zero-dependency GitHub release version checking with semantic comparison, release notes rendering, and direct installation:

@@ -3,6 +3,22 @@ import AppKit
 /// A control embedded in a menu receives clicks without ending AppKit's menu tracking.
 @MainActor
 final class MenuPreferenceItem: NSMenuItem {
+    private static let markSize = NSSize(width: 14, height: 14)
+    private static let blank = NSImage(size: markSize)
+    private static let check: NSImage = {
+        let mark = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+        let image = NSImage(size: markSize, flipped: false) { bounds in
+            if let mark {
+                mark.draw(at: NSPoint(x: (bounds.width - mark.size.width) / 2,
+                                      y: (bounds.height - mark.size.height) / 2),
+                          from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
     private let button: NSButton
     private let selected: () -> Bool
     private let update: () -> Void
@@ -10,9 +26,14 @@ final class MenuPreferenceItem: NSMenuItem {
     init(_ title: String, exclusive: Bool = false, selected: @escaping () -> Bool, update: @escaping () -> Void) {
         self.selected = selected
         self.update = update
-        button = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+        button = NSButton(title: title, target: nil, action: nil)
         super.init(title: title, action: nil, keyEquivalent: "")
-        if exclusive { button.setButtonType(.radio) }
+        button.isBordered = false
+        button.setButtonType(.momentaryPushIn)
+        button.imagePosition = .imageLeft
+        button.image = Self.blank
+        button.setAccessibilityRole(exclusive ? .radioButton : .checkBox)
+        button.setAccessibilityLabel(title)
         button.font = .menuFont(ofSize: 0)
         button.alignment = .left
         button.sizeToFit()
@@ -34,7 +55,8 @@ final class MenuPreferenceItem: NSMenuItem {
 
     private func refresh() {
         state = selected() ? .on : .off
-        button.state = state
+        button.image = state == .on ? Self.check : Self.blank
+        button.setAccessibilityValue(state == .on ? 1 : 0)
     }
 
     @objc private func choose() {

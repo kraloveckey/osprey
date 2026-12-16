@@ -26,7 +26,7 @@ final class StatusBarController: NSObject {
     @ObservationIgnored private var items: [MenuBarMetricKind: NSStatusItem] = [:]
     @ObservationIgnored private var displayed: [MenuBarMetricKind: MenuBarMetric] = [:]
     @ObservationIgnored private var lastLevel: String?
-    private var metricSpacing = 10
+    private var metricSpacing = MenuSpacingItem.defaultSpacing
     private var enabled: [MenuBarMetricKind] = []
     var availableUpdate: String?
     private var purging = false
@@ -53,7 +53,8 @@ final class StatusBarController: NSObject {
     }
 
     func settingsChanged() {
-        metricSpacing = min(24, max(4, defaults.object(forKey: WidgetSettings.menuBarSpacingKey) as? Int ?? 10))
+        let savedSpacing = defaults.object(forKey: WidgetSettings.menuBarSpacingKey) as? Int
+        metricSpacing = MenuSpacingItem.clamp(savedSpacing ?? MenuSpacingItem.defaultSpacing)
         let choices: [(MenuBarMetricKind, String, Bool)] = [
             (.cpu, WidgetSettings.menuBarShowCPUKey, WidgetSettings.defaultMenuBarShowCPU),
             (.memory, WidgetSettings.menuBarShowMemoryKey, WidgetSettings.defaultMenuBarShowMemory),
@@ -339,7 +340,9 @@ final class StatusBarController: NSObject {
         toggle(metrics, "Network", W.menuBarShowNetworkKey, W.defaultMenuBarShowNetwork)
         toggle(metrics, "Status icon", W.menuBarShowStatusKey, true)
         toggle(metrics, "System overview", W.menuBarShowOverviewKey, false)
-        choices(metrics, "Spacing", W.menuBarSpacingKey, 10, [("Compact", 4), ("Standard", 10), ("Wide", 20)])
+        submenu(metrics, "Spacing").addItem(MenuSpacingItem(value: metricSpacing) { [weak self] points in
+            self?.defaults.set(points, forKey: W.menuBarSpacingKey)
+        })
         choices(menu, "Opacity", W.backgroundOpacityKey, W.defaultOpacity, [("100%", 1), ("92%", 0.92), ("85%", 0.85), ("70%", 0.7)])
         choices(menu, "Refresh rate", W.refreshIntervalKey, W.defaultRefreshInterval, [("1 s", 1), ("2 s", 2), ("5 s", 5)])
         func width(_ fallback: Double) -> Double { defaults.object(forKey: W.widgetWidthKey) as? Double ?? fallback }
