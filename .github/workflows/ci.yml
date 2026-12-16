@@ -50,6 +50,10 @@ jobs:
           ./target/release/osprey json > /dev/null
           ./target/release/osprey report > /dev/null
 
+      - name: Test macOS telemetry and workloads
+        if: runner.os == 'macOS'
+        run: swift test --package-path macos
+
       - name: Build macOS app (Swift)
         if: runner.os == 'macOS'
         run: cd macos && swift build -c release

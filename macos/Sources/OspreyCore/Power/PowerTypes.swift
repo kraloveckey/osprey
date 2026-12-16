@@ -41,6 +41,10 @@ public struct PowerSnapshot: Equatable, Sendable {
     public let adapter: AdapterInfo?
     public let voltageMillivolts: Int?
     public let amperageMilliamp: Int?
+    public let remainingCapacityMAh: Int?
+    public let fullCapacityMAh: Int?
+    public let designCapacityMAh: Int?
+    public let reportedAdapterWatts: Int?
     public let systemWatts: Double?
     public let isLowPowerMode: Bool
 
@@ -56,6 +60,10 @@ public struct PowerSnapshot: Equatable, Sendable {
         adapter: AdapterInfo? = nil,
         voltageMillivolts: Int? = nil,
         amperageMilliamp: Int? = nil,
+        remainingCapacityMAh: Int? = nil,
+        fullCapacityMAh: Int? = nil,
+        designCapacityMAh: Int? = nil,
+        reportedAdapterWatts: Int? = nil,
         systemWatts: Double? = nil,
         isLowPowerMode: Bool = false
     ) {
@@ -70,6 +78,10 @@ public struct PowerSnapshot: Equatable, Sendable {
         self.adapter = adapter
         self.voltageMillivolts = voltageMillivolts
         self.amperageMilliamp = amperageMilliamp
+        self.remainingCapacityMAh = remainingCapacityMAh
+        self.fullCapacityMAh = fullCapacityMAh
+        self.designCapacityMAh = designCapacityMAh
+        self.reportedAdapterWatts = reportedAdapterWatts
         self.systemWatts = systemWatts
         self.isLowPowerMode = isLowPowerMode
     }

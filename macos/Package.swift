@@ -13,6 +13,7 @@ let package = Package(
             name: "OspreyCore",
             path: "Sources/OspreyCore"
         ),
+        .testTarget(name: "OspreyCoreTests", dependencies: ["OspreyCore"]),
         .executableTarget(
             name: "Osprey",
             dependencies: [

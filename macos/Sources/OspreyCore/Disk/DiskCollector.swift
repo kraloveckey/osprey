@@ -9,10 +9,10 @@ public struct DiskCollector {
         let url = URL(fileURLWithPath: path)
         guard
             let values = try? url.resourceValues(forKeys: [
-                .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
+                .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
             ]),
             let total = values.volumeTotalCapacity,
-            let available = values.volumeAvailableCapacityForImportantUsage
+            let available = values.volumeAvailableCapacityForImportantUsage ?? values.volumeAvailableCapacity.map(Int64.init)
         else { return nil }
 
         var fs = statfs()
@@ -35,6 +35,12 @@ public struct DiskCollector {
 
     /// Sum of counters across all IOBlockStorageDriver entries (internal SSD + external drives).
     public func ioCounters() -> DiskIOCounters? {
+        guard let devices = deviceCounters() else { return nil }
+        let total = devices.values.reduce(BytePair(), +)
+        return DiskIOCounters(bytesRead: total.incoming, bytesWritten: total.outgoing)
+    }
+
+    func deviceCounters() -> [String: BytePair]? {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(
             kIOMainPortDefault,
@@ -43,20 +49,37 @@ public struct DiskCollector {
         ) == KERN_SUCCESS else { return nil }
         defer { IOObjectRelease(iterator) }
 
-        var read: UInt64 = 0
-        var written: UInt64 = 0
+        var counters = [String: BytePair]()
         var entry = IOIteratorNext(iterator)
         while entry != 0 {
-            var unmanaged: Unmanaged<CFMutableDictionary>?
-            if IORegistryEntryCreateCFProperties(entry, &unmanaged, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-               let props = unmanaged?.takeRetainedValue() as? [String: Any],
-               let stats = props["Statistics"] as? [String: Any] {
-                read &+= stats["Bytes (Read)"] as? UInt64 ?? 0
-                written &+= stats["Bytes (Write)"] as? UInt64 ?? 0
+            var id: UInt64 = 0
+            if IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS,
+               let stats = IORegistryEntryCreateCFProperty(entry, "Statistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+               let read = stats["Bytes (Read)"] as? UInt64, let write = stats["Bytes (Write)"] as? UInt64 {
+                counters[String(id)] = BytePair(incoming: read, outgoing: write)
             }
             IOObjectRelease(entry)
             entry = IOIteratorNext(iterator)
         }
-        return DiskIOCounters(bytesRead: read, bytesWritten: written)
+        return counters.isEmpty ? nil : counters
+    }
+}
+
+struct VolumeDetails: Identifiable {
+    let id: String
+    let name: String
+    let usage: DiskUsageSnapshot
+}
+
+extension DiskCollector {
+    func volumes() -> [VolumeDetails] {
+        let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeIsLocalKey]
+        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
+                                                         options: .skipHiddenVolumes) ?? []
+        return urls.compactMap { url in
+            guard let info = try? url.resourceValues(forKeys: keys), info.volumeIsLocal == true,
+                  let snapshot = usage(path: url.path) else { return nil }
+            return VolumeDetails(id: url.path, name: info.volumeName ?? url.lastPathComponent, usage: snapshot)
+        }.sorted { $0.id < $1.id }
     }
 }

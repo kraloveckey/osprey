@@ -15,7 +15,7 @@ import IOKit
 /// not apply to this directly-distributed app.
 public final class SMCTemperature {
     private var connection: io_connect_t = 0
-    private var cpuKeys: [UInt32]?  // cached after the first scan
+    private var sensorKeys: [String: [UInt32]]?
 
     public init() {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
@@ -30,11 +30,17 @@ public final class SMCTemperature {
 
     /// Median of all `Tp…` core sensors, in °C, or `nil` when unavailable.
     public func cpuTemperature() -> Double? {
-        guard connection != 0 else { return nil }
+        temperature(family: "Tp")
+    }
 
-        let keys = cpuKeys ?? discoverCPUKeys()
-        cpuKeys = keys
-        guard !keys.isEmpty else { return nil }
+    func gpuTemperature() -> Double? {
+        temperature(family: "Tg")
+    }
+
+    private func temperature(family: String) -> Double? {
+        guard connection != 0 else { return nil }
+        if sensorKeys == nil { sensorKeys = discoverKeys() }
+        guard let keys = sensorKeys?[family] else { return nil }
 
         let values = keys.compactMap { key -> Float? in
             guard let value = readFloat(key), value > 0, value < 130 else { return nil }
@@ -63,16 +69,16 @@ public final class SMCTemperature {
         return median <= plausibleCeiling ? median : nil
     }
 
-    /// One-time scan of the whole key list, collecting `Tp…` float sensors that
-    /// currently read a plausible temperature.
-    private func discoverCPUKeys() -> [UInt32] {
-        var result: [UInt32] = []
+    /// Discover CPU and integrated GPU sensors in a single registry scan.
+    private func discoverKeys() -> [String: [UInt32]] {
+        var result = [String: [UInt32]]()
         for index in 0..<keyCount() {
             let key = key(atIndex: index)
             let name = Self.fourCCString(key)
-            guard name.hasPrefix("Tp") else { continue }
+            let family = String(name.prefix(2))
+            guard family == "Tp" || family == "Tg" else { continue }
             if let value = readFloat(key), value > 0, value < 130 {
-                result.append(key)
+                result[family, default: []].append(key)
             }
         }
         return result

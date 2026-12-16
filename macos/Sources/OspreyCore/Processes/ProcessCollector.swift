@@ -48,9 +48,10 @@ public struct ProcessCollector: Sendable {
             guard ret == 0 else { continue } // EPERM for other users, etc.
 
             // Fetch process name.
-            nameBuf.withUnsafeMutableBufferPointer { buf in
-                _ = proc_name(pid, buf.baseAddress, UInt32(buf.count))
+            let nameLength = nameBuf.withUnsafeMutableBufferPointer { buf in
+                proc_name(pid, buf.baseAddress, UInt32(buf.count))
             }
+            guard nameLength > 0 else { continue }
             let name = String(cString: nameBuf)
             guard !name.isEmpty else { continue }
 
@@ -63,7 +64,8 @@ public struct ProcessCollector: Sendable {
                 pid: pid,
                 name: name,
                 cpuTimeNs: cpuNs,
-                memoryBytes: info.ri_phys_footprint
+                memoryBytes: info.ri_phys_footprint,
+                startTime: info.ri_proc_start_abstime
             ))
         }
 

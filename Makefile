@@ -11,6 +11,9 @@ app:
 
 test:
 	cargo test
+ifeq ($(shell uname -s),Darwin)
+	swift test --package-path macos
+endif
 
 run: app
 	open dist/Osprey.app

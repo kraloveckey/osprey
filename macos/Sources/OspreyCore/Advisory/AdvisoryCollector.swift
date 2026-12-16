@@ -3,6 +3,7 @@ import Foundation
 import UserNotifications
 
 public struct AdvisorySnapshot: Sendable {
+    public let swapAvailable: Bool
     public let swapUsedBytes: UInt64
     public let swapTotalBytes: UInt64
     public let swapUsedFormatted: String
@@ -24,8 +25,10 @@ public struct AdvisorySnapshot: Sendable {
         level: String,
         score: Int,
         summary: String,
-        triggers: [String]
+        triggers: [String],
+        swapAvailable: Bool = true
     ) {
+        self.swapAvailable = swapAvailable
         self.swapUsedBytes = swapUsedBytes
         self.swapTotalBytes = swapTotalBytes
         self.swapUsedFormatted = swapUsedFormatted
@@ -49,7 +52,8 @@ public final class AdvisoryCollector: @unchecked Sendable {
         var swapUsedBytes: UInt64 = 0
         var swapTotalBytes: UInt64 = 0
 
-        if sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0 {
+        let swapAvailable = sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0
+        if swapAvailable {
             swapUsedBytes = UInt64(swap.xsu_used)
             swapTotalBytes = UInt64(swap.xsu_total)
         }
@@ -125,7 +129,8 @@ public final class AdvisoryCollector: @unchecked Sendable {
             level: level,
             score: score,
             summary: summary,
-            triggers: triggers
+            triggers: triggers,
+            swapAvailable: swapAvailable
         )
     }
 

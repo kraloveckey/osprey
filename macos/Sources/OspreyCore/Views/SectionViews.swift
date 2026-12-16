@@ -5,7 +5,6 @@ public struct CPUSectionView: View, Equatable {
     let snapshot: CPUSnapshot?
     let history: [Double]
     let temperature: Double?
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.contentScale) private var sz
 
     public init(snapshot: CPUSnapshot?, history: [Double], temperature: Double?) {
@@ -19,9 +18,8 @@ public struct CPUSectionView: View, Equatable {
     }
 
     public var body: some View {
-        SectionView(icon: "◉", title: "CPU", onHeaderTap: {
-            openWindow(id: "thermal-inspector")
-            NSApp.activate(ignoringOtherApps: true)
+        SectionView(icon: "◉", title: "CPU", overview: .cpu, onHeaderTap: {
+            NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "thermal-inspector")
         }) {
             if let s = snapshot {
                 MetricRow(label: "Total", fraction: s.totalUsage, value: Fmt.percent(s.totalUsage))
@@ -58,8 +56,7 @@ public struct CPUSectionView: View, Equatable {
                 HStack {
                     Spacer()
                     Button {
-                        openWindow(id: "thermal-inspector")
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "thermal-inspector")
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "thermometer.medium")
@@ -82,7 +79,6 @@ public struct CPUSectionView: View, Equatable {
 public struct MemorySectionView: View, Equatable {
     let snapshot: MemorySnapshot?
     let swap: String?
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.contentScale) private var sz
     @State private var isPurging: Bool = false
     @State private var purgeFeedback: String? = nil
@@ -97,7 +93,7 @@ public struct MemorySectionView: View, Equatable {
     }
 
     public var body: some View {
-        SectionView(icon: "▥", title: "Memory", onHeaderTap: {
+        SectionView(icon: "▥", title: "Memory", overview: .memory, onHeaderTap: {
             performPurge()
         }) {
             if let s = snapshot {
@@ -141,8 +137,7 @@ public struct MemorySectionView: View, Equatable {
                 HStack {
                     Spacer()
                     Button {
-                        openWindow(id: "disk-cleaner")
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "disk-cleaner")
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "sparkles")
@@ -189,7 +184,6 @@ public struct DiskSectionView: View, Equatable {
     let smart: SMARTSnapshot?
     let readHistory: [Double]
     let writeHistory: [Double]
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.contentScale) private var sz
 
     public init(
@@ -217,9 +211,8 @@ public struct DiskSectionView: View, Equatable {
     }
 
     public var body: some View {
-        SectionView(icon: "▦", title: "Disk", onHeaderTap: {
-            openWindow(id: "smart-inspector")
-            NSApp.activate(ignoringOtherApps: true)
+        SectionView(icon: "▦", title: "Disk", overview: .disk, onHeaderTap: {
+            NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "smart-inspector")
         }) {
             if usage == nil && io == nil && smart == nil {
                 Text("No data").foregroundStyle(Theme.dim)
@@ -282,8 +275,7 @@ public struct DiskSectionView: View, Equatable {
                 HStack {
                     Spacer()
                     Button {
-                        openWindow(id: "smart-inspector")
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "smart-inspector")
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "internaldrive")
@@ -307,7 +299,6 @@ public struct NetworkSectionView: View, Equatable {
     let info: NetworkInfo?
     let downloadHistory: [Double]
     let uploadHistory: [Double]
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.contentScale) private var sz
 
     public init(rates: NetIORates?, info: NetworkInfo?, downloadHistory: [Double] = [], uploadHistory: [Double] = []) {
@@ -322,9 +313,8 @@ public struct NetworkSectionView: View, Equatable {
     }
 
     public var body: some View {
-        SectionView(icon: "⇅", title: "Network", onHeaderTap: {
-            openWindow(id: "network-inspector")
-            NSApp.activate(ignoringOtherApps: true)
+        SectionView(icon: "⇅", title: "Network", overview: .network, onHeaderTap: {
+            NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "network-inspector")
         }) {
             if rates == nil && info == nil {
                 Text("No data").foregroundStyle(Theme.dim)
@@ -342,8 +332,7 @@ public struct NetworkSectionView: View, Equatable {
                 HStack {
                     Spacer()
                     Button {
-                        openWindow(id: "network-inspector")
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "network-inspector")
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "wifi")
@@ -392,7 +381,6 @@ public struct NetworkSectionView: View, Equatable {
 
 public struct PowerSectionView: View, Equatable {
     let snapshot: PowerSnapshot?
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.contentScale) private var sz
 
     public init(snapshot: PowerSnapshot?) {
@@ -404,9 +392,8 @@ public struct PowerSectionView: View, Equatable {
     }
 
     public var body: some View {
-        SectionView(icon: "◪", title: "Power", onHeaderTap: {
-            openWindow(id: "battery-inspector")
-            NSApp.activate(ignoringOtherApps: true)
+        SectionView(icon: "◪", title: "Power", overview: .power, onHeaderTap: {
+            NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "battery-inspector")
         }) {
             if let s = snapshot {
                 MetricRow(
@@ -434,8 +421,7 @@ public struct PowerSectionView: View, Equatable {
                 HStack {
                     Spacer()
                     Button {
-                        openWindow(id: "battery-inspector")
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "battery-inspector")
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "bolt.batteryblock")
@@ -515,7 +501,6 @@ public struct PowerSectionView: View, Equatable {
 
 public struct ProcessesSectionView: View, Equatable {
     let processes: [ProcessUsage]
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.contentScale) private var sz
     @State private var terminatedPid: Int32? = nil
 
@@ -531,9 +516,8 @@ public struct ProcessesSectionView: View, Equatable {
     private var memColumnWidth: CGFloat { 48 * sz }
 
     public var body: some View {
-        SectionView(icon: "≡", title: "Processes", onHeaderTap: {
-            openWindow(id: "process-inspector")
-            NSApp.activate(ignoringOtherApps: true)
+        SectionView(icon: "≡", title: "Processes", overview: .processes, onHeaderTap: {
+            NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "process-inspector")
         }) {
             if processes.isEmpty {
                 Text("No data").foregroundStyle(Theme.dim)
@@ -568,7 +552,8 @@ public struct ProcessesSectionView: View, Equatable {
                             .frame(width: memColumnWidth, alignment: .trailing)
 
                         Button {
-                            _ = kill(p.pid, SIGTERM)
+                            let target = ProcessTarget(pid: p.pid, name: p.name, startTime: p.startTime)
+                            guard (try? target.terminate(force: false)) != nil else { return }
                             terminatedPid = p.pid
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                                 if terminatedPid == p.pid { terminatedPid = nil }
@@ -587,8 +572,7 @@ public struct ProcessesSectionView: View, Equatable {
                 HStack {
                     Spacer()
                     Button {
-                        openWindow(id: "process-inspector")
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: "process-inspector")
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "list.bullet.rectangle.portrait")

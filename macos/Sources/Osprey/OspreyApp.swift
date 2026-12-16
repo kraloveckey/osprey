@@ -6,342 +6,16 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct OspreyApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @AppStorage(WidgetSettings.positionLockedKey) private var positionLocked = false
-    @AppStorage(WidgetSettings.widgetVisibleKey) private var widgetVisible = true
-    @AppStorage(WidgetSettings.alwaysOnTopKey) private var alwaysOnTop = false
-    @AppStorage(WidgetSettings.widgetColumnsKey) private var widgetColumns = WidgetSettings.defaultColumns
-    @AppStorage(WidgetSettings.widgetWidthKey) private var widgetWidth = WidgetSettings.defaultWidth
-    @AppStorage(WidgetSettings.widgetScaleKey) private var widgetScale = WidgetSettings.defaultScale
-
-    // Settings: opacity
-    @AppStorage(WidgetSettings.backgroundOpacityKey)
-    private var backgroundOpacity = WidgetSettings.defaultOpacity
-
-    // Settings: refresh rate
-    @AppStorage(WidgetSettings.refreshIntervalKey)
-    private var refreshInterval = WidgetSettings.defaultRefreshInterval
-
-    // Settings: font
-    @AppStorage(WidgetSettings.fontSizeKey)
-    private var fontSize = WidgetSettings.defaultFontSize
-    @AppStorage(WidgetSettings.fontStyleKey)
-    private var fontStyle = WidgetSettings.defaultFontStyle.rawValue
-
-    // Settings: menu bar metrics
-    @AppStorage(WidgetSettings.menuBarShowCPUKey)     private var menuBarShowCPU     = WidgetSettings.defaultMenuBarShowCPU
-    @AppStorage(WidgetSettings.menuBarShowMemoryKey)  private var menuBarShowMemory  = WidgetSettings.defaultMenuBarShowMemory
-    @AppStorage(WidgetSettings.menuBarShowTempKey)    private var menuBarShowTemp    = WidgetSettings.defaultMenuBarShowTemp
-    @AppStorage(WidgetSettings.menuBarShowNetworkKey) private var menuBarShowNetwork = WidgetSettings.defaultMenuBarShowNetwork
-    @AppStorage(WidgetSettings.menuBarShowDiskKey)    private var menuBarShowDisk    = WidgetSettings.defaultMenuBarShowDisk
-
-    // Settings: section visibility
-    @AppStorage(WidgetSettings.showHeaderKey)    private var showHeader    = true
-    @AppStorage(WidgetSettings.showCPUKey)       private var showCPU       = true
-    @AppStorage(WidgetSettings.showMemoryKey)    private var showMemory    = true
-    @AppStorage(WidgetSettings.showDiskKey)      private var showDisk      = true
-    @AppStorage(WidgetSettings.showPowerKey)     private var showPower     = true
-    @AppStorage(WidgetSettings.showNetworkKey)   private var showNetwork   = true
-    @AppStorage(WidgetSettings.showProcessesKey) private var showProcesses = true
-    @AppStorage(WidgetSettings.autoCheckUpdatesKey) private var autoCheckUpdates = WidgetSettings.defaultAutoCheckUpdates
-    @AppStorage(WidgetSettings.batterySaverModeKey) private var batterySaverMode = WidgetSettings.defaultBatterySaverMode
-
-    @State private var availableUpdateVersion: String? = nil
-
-    /// Monochrome template glyph: stylized Osprey falcon wings silhouette.
-    /// macOS automatically tints template images for light/dark menu bars.
-    private static let menuBarIcon: NSImage = {
-        let size = NSSize(width: 18, height: 16)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let path = NSBezierPath()
-            // Falcon wings and body silhouette
-            path.move(to: NSPoint(x: 1, y: 11))
-            path.curve(to: NSPoint(x: 9, y: 15), controlPoint1: NSPoint(x: 4, y: 14), controlPoint2: NSPoint(x: 7, y: 15))
-            path.curve(to: NSPoint(x: 17, y: 11), controlPoint1: NSPoint(x: 11, y: 15), controlPoint2: NSPoint(x: 14, y: 14))
-            path.curve(to: NSPoint(x: 12, y: 6), controlPoint1: NSPoint(x: 15, y: 9), controlPoint2: NSPoint(x: 13, y: 7))
-            path.curve(to: NSPoint(x: 9, y: 1), controlPoint1: NSPoint(x: 11, y: 4), controlPoint2: NSPoint(x: 9.5, y: 2))
-            path.curve(to: NSPoint(x: 6, y: 6), controlPoint1: NSPoint(x: 8.5, y: 2), controlPoint2: NSPoint(x: 7, y: 4))
-            path.curve(to: NSPoint(x: 1, y: 11), controlPoint1: NSPoint(x: 5, y: 7), controlPoint2: NSPoint(x: 3, y: 9))
-            path.close()
-            NSColor.black.setFill()
-            path.fill()
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }()
-
-    var body: some Scene {
-        MenuBarExtra {
-            if let newVer = availableUpdateVersion {
-                OpenUpdateAvailableButton(version: newVer)
-                Divider()
-            }
-
-            if let adv = appDelegate.store.advisory {
-                if adv.shouldReboot {
-                    Button {
-                        promptRebootAlert(advisory: adv)
-                    } label: {
-                        // MenuBarExtra can discard a Label's SF Symbol when it
-                        // bridges the button into an NSMenuItem. Keep the warning
-                        // glyph in the title so it is always visible.
-                        Text("⚠️ Reboot Recommended (\(adv.swapUsedFormatted) Swap)")
-                    }
-                } else {
-                    Button {
-                        AdvisoryCollector.sendNativeNotification(
-                            title: "Osprey Telemetry",
-                            body: "All systems running optimally. Swap: \(adv.swapUsedFormatted)."
-                        )
-                    } label: {
-                        Label("System State: Optimal (\(adv.uptimeFormatted))", systemImage: "checkmark.circle.fill")
-                    }
-                }
-            }
-            if let power = appDelegate.store.power {
-                OpenBatteryInspectorMenuButton(power: power)
-            }
-            if let drives = appDelegate.store.smart?.drives, !drives.isEmpty {
-                ForEach(drives) { drive in
-                    OpenSmartInspectorDriveButton(drive: drive)
-                }
-            } else if let drive = appDelegate.store.smart?.primaryDrive {
-                OpenSmartInspectorDriveButton(drive: drive)
-            }
-
-            Divider()
-
-            Toggle("Lock position", isOn: $positionLocked)
-            Toggle("Pin on top of other windows", isOn: Binding(
-                get: { widgetVisible && alwaysOnTop },
-                set: { newVal in
-                    alwaysOnTop = newVal
-                    if newVal {
-                        widgetVisible = true
-                    }
-                }
-            ))
-            Toggle("Show on desktop", isOn: Binding(
-                get: { widgetVisible },
-                set: { newVal in
-                    widgetVisible = newVal
-                    if !newVal {
-                        alwaysOnTop = false
-                    }
-                }
-            ))
-
-            Divider()
-
-            // System & Hardware Inspectors (Alphabetical)
-            OpenBatteryInspectorButton()
-            OpenNetworkInspectorButton()
-            OpenProcessInspectorButton()
-            OpenSmartInspectorButton()
-            OpenThermalInspectorButton()
-            OpenUsageHistoryButton()
-
-            Divider()
-
-            // System Maintenance & Cleaning (Alphabetical)
-            Button("Activity Monitor") {
-                AppLauncher.openActivityMonitor()
-            }
-            OpenDiskCleanerButton()
-            OpenPurgeMemoryButton()
-
-            Divider()
-
-            Menu("Settings") {
-                OpenAlertSettingsButton()
-                Toggle("Battery saver mode", isOn: $batterySaverMode)
-                Toggle("Check for updates automatically", isOn: $autoCheckUpdates)
-                Picker("Font size", selection: $fontSize) {
-                    Text("Small").tag(11.0)
-                    Text("Medium").tag(12.0)
-                    Text("Large").tag(14.0)
-                    Text("Extra Large").tag(16.0)
-                }
-                Picker("Widget zoom", selection: Binding<Double>(
-                    get: { widgetScale },
-                    set: { newScale in
-                        let oldScale = widgetScale
-                        widgetScale = newScale
-                        let ratio = newScale / max(0.1, oldScale)
-                        widgetWidth = WidgetSettings.clampWidth(widgetWidth * ratio, columns: widgetColumns, scale: newScale)
-                    }
-                )) {
-                    Text("75%").tag(0.75)
-                    Text("85%").tag(0.85)
-                    Text("90%").tag(0.90)
-                    Text("100% (Default)").tag(1.00)
-                    Text("110%").tag(1.10)
-                    Text("120%").tag(1.20)
-                    Text("125%").tag(1.25)
-                }
-                Picker("Font style", selection: $fontStyle) {
-                    Text("Monospaced").tag(WidgetSettings.FontStyle.monospaced.rawValue)
-                    Text("System").tag(WidgetSettings.FontStyle.system.rawValue)
-                }
-                Picker("Widget layout", selection: Binding(
-                    get: { widgetColumns },
-                    set: { newCols in
-                        widgetColumns = newCols
-                        if newCols == 3 && widgetWidth < 920 {
-                            widgetWidth = WidgetSettings.defaultWideWidth
-                        } else if newCols == 2 && widgetWidth > 820 {
-                            widgetWidth = WidgetSettings.defaultWidth
-                        }
-                    }
-                )) {
-                    Text("2 Columns (Standard 2×3)").tag(2)
-                    Text("3 Columns (Wide 3×2)").tag(3)
-                }
-                LaunchAtLoginToggle()
-                Menu("Menu bar metrics") {
-                    Toggle("CPU",             isOn: $menuBarShowCPU)
-                    Toggle("CPU temperature", isOn: $menuBarShowTemp)
-                    Toggle("Disk",            isOn: $menuBarShowDisk)
-                    Toggle("Memory",          isOn: $menuBarShowMemory)
-                    Toggle("Network",         isOn: $menuBarShowNetwork)
-                }
-                Picker("Opacity", selection: $backgroundOpacity) {
-                    Text("100%").tag(1.0)
-                    Text("92%").tag(0.92)
-                    Text("85%").tag(0.85)
-                    Text("70%").tag(0.7)
-                }
-                Picker("Refresh rate", selection: $refreshInterval) {
-                    Text("1 s").tag(1.0)
-                    Text("2 s").tag(2.0)
-                    Text("5 s").tag(5.0)
-                }
-                Menu("Widget sections") {
-                    Toggle("CPU",       isOn: $showCPU)
-                    Toggle("Disk",      isOn: $showDisk)
-                    Toggle("Header",    isOn: $showHeader)
-                    Toggle("Memory",    isOn: $showMemory)
-                    Toggle("Network",   isOn: $showNetwork)
-                    Toggle("Power",     isOn: $showPower)
-                    Toggle("Processes", isOn: $showProcesses)
-                }
-            }
-
-            Divider()
-
-            OpenSoftwareUpdateButton()
-                .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OspreyNewUpdateDetected"))) { notif in
-                    if let ver = notif.object as? String {
-                        self.availableUpdateVersion = ver
-                    }
-                }
-            Button("Report an Issue…") {
-                NSWorkspace.shared.open(UpdateChecker.issuesPageURL)
-            }
-            Button("Osprey \(CoreInfo.version) – GitHub") {
-                NSWorkspace.shared.open(UpdateChecker.repoPageURL)
-            }
-
-            Divider()
-
-            Button("Quit Osprey") {
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q")
-        } label: {
-            MenuBarLabel(store: appDelegate.store, icon: Self.menuBarIcon)
-        }
-
-        Window("Storage Health & S.M.A.R.T. Inspector", id: "smart-inspector") {
-            SMARTInspectorView(store: appDelegate.store)
-        }
-        .defaultSize(width: 780, height: 600)
-
-        Window("Network & Wi-Fi Inspector", id: "network-inspector") {
-            NetworkInspectorView()
-        }
-        .defaultSize(width: 580, height: 480)
-
-        Window("Thermal Sensors & Cooling", id: "thermal-inspector") {
-            ThermalInspectorView(store: appDelegate.store)
-        }
-        .defaultSize(width: 640, height: 490)
-
-        Window("Disk Space & Cache Cleaner", id: "disk-cleaner") {
-            DiskSpaceAnalyzerView(store: appDelegate.store)
-        }
-        .defaultSize(width: 640, height: 600)
-
-        Window("Battery Health & Power Telemetry", id: "battery-inspector") {
-            BatteryInspectorView(store: appDelegate.store)
-        }
-        .defaultSize(width: 720, height: 640)
-
-        Window("Alert Channels & Thresholds", id: "alert-settings") {
-            AlertSettingsView()
-        }
-        .defaultSize(width: 620, height: 640)
-
-        Window("Usage History", id: "usage-history") {
-            UsageHistoryView(history: appDelegate.usageHistory)
-        }
-        .defaultSize(width: 640, height: 420)
-
-        Window("Software Update", id: "software-update") {
-            UpdateView()
-        }
-        .defaultSize(width: 600, height: 540)
-
-        Window("Process Activity & Task Manager", id: "process-inspector") {
-            ProcessInspectorView(store: appDelegate.store)
-        }
-        .defaultSize(width: 740, height: 540)
+enum OspreyApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
-/// Alert button in menu bar dropdown when a software update is available.
-private struct OpenUpdateAvailableButton: View {
-    let version: String
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("✨ New Update Available: v\(version)") {
-            openWindow(id: "software-update")
-            activateWindow(titlePrefix: "Software Update")
-            NotificationCenter.default.post(name: NSNotification.Name("TriggerCheckForUpdates"), object: nil)
-        }
-    }
-}
-
-/// Opens the Software Update window.
-private struct OpenSoftwareUpdateButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Check for Updates…") {
-            openWindow(id: "software-update")
-            activateWindow(titlePrefix: "Software Update")
-            NotificationCenter.default.post(name: NSNotification.Name("TriggerCheckForUpdates"), object: nil)
-        }
-    }
-}
-
-/// Helper to ensure only the target inspector window comes to front
-private func activateWindow(titlePrefix: String) {
-    if NSApp.activationPolicy() != .regular {
-        NSApp.setActivationPolicy(.regular)
-    }
-    NSApp.activate(ignoringOtherApps: true)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-        if let win = NSApp.windows.first(where: { !($0 is DesktopWindow) && $0.title.hasPrefix(titlePrefix) }) {
-            win.makeKeyAndOrderFront(nil)
-        }
-    }
-}
-
-private func promptRebootAlert(advisory: AdvisorySnapshot) {
+func promptRebootAlert(advisory: AdvisorySnapshot) {
     let alert = NSAlert()
     alert.messageText = "Reboot Recommended to Protect SSD Lifespan"
     alert.informativeText = "Your Mac has accumulated \(advisory.swapUsedFormatted) of swap memory after \(advisory.uptimeFormatted) of uptime.\n\nHeavy swap paging causes continuous NAND write cycles on your internal SSD and degrades system responsiveness.\n\nWould you like to restart your Mac now, or open Activity Monitor to inspect memory hogs?"
@@ -357,276 +31,6 @@ private func promptRebootAlert(advisory: AdvisorySnapshot) {
         NSAppleScript(source: script)?.executeAndReturnError(nil)
     } else if response == .alertSecondButtonReturn {
         AppLauncher.openActivityMonitor()
-    }
-}
-
-/// Opens the Storage S.M.A.R.T. Inspector window when clicking the drive in menu bar.
-private struct OpenSmartInspectorDriveButton: View {
-    let drive: SMARTDriveInfo
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("💾 \(drive.model): \(drive.healthStatus) \(drive.healthPercent)% · \(drive.temperatureC)°C") {
-            openWindow(id: "smart-inspector")
-            NotificationCenter.default.post(name: NSNotification.Name("SelectSMARTDrive"), object: drive.diskId)
-            activateWindow(titlePrefix: "Storage Health")
-        }
-    }
-}
-
-/// Opens the Battery Inspector window when clicking battery status in the menu bar.
-private struct OpenBatteryInspectorMenuButton: View {
-    let power: PowerSnapshot
-    @Environment(\.openWindow) private var openWindow
-
-    private var labelText: String {
-        let percent = Int(round(power.levelFraction * 100))
-        let icon: String = power.isCharging ? "⚡️" : (power.isACConnected ? "🔌" : "🔋")
-        let status: String
-        if power.isACConnected {
-            status = power.isCharging ? "Charging" : "AC Connected (Hold)"
-        } else {
-            if let mins = power.timeRemainingMinutes, mins > 0 {
-                let prefix = power.isTimeEstimated ? "~" : ""
-                status = "\(prefix)\(BatteryMath.formatMinutes(mins)) left"
-            } else {
-                status = "Discharging"
-            }
-        }
-        let tempStr = power.temperatureCelsius.map { String(format: "%.0f°C", $0) } ?? "29°C"
-        let healthStr = power.healthFraction.map { Fmt.percent($0) } ?? "100%"
-
-        return "\(icon) Battery: \(percent)% · \(status) · \(healthStr) Health · \(tempStr)"
-    }
-
-    var body: some View {
-        Button(labelText) {
-            openWindow(id: "battery-inspector")
-            activateWindow(titlePrefix: "Battery Health")
-        }
-    }
-}
-
-/// Triggers 1-click RAM reclamation.
-private struct OpenPurgeMemoryButton: View {
-    @State private var isPurging = false
-
-    var body: some View {
-        Button(isPurging ? "Purging Inactive Memory..." : "Purge Inactive RAM…") {
-            isPurging = true
-            Task {
-                let res = await MemoryCleaner.reclaimRAM()
-                await MainActor.run {
-                    isPurging = false
-                    let freedMB = Double(res.reclaimedBytes) / (1024.0 * 1024.0)
-                    AdvisoryCollector.sendNativeNotification(
-                        title: "RAM Reclaimed Successfully",
-                        body: String(format: "Freed %.0f MB of inactive file caches and memory buffers.", freedMB)
-                    )
-                }
-            }
-        }
-        .disabled(isPurging)
-    }
-}
-
-/// Opens the Process Activity & Task Manager window.
-private struct OpenProcessInspectorButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Process Activity & Task Manager…") {
-            openWindow(id: "process-inspector")
-            activateWindow(titlePrefix: "Process Activity")
-        }
-    }
-}
-
-/// Opens the Network & Wi-Fi Inspector window.
-private struct OpenNetworkInspectorButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Network & Wi-Fi Inspector…") {
-            openWindow(id: "network-inspector")
-            activateWindow(titlePrefix: "Network")
-        }
-    }
-}
-
-/// Opens the Thermal Sensors & Cooling window.
-private struct OpenThermalInspectorButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Thermal Sensors & Cooling…") {
-            openWindow(id: "thermal-inspector")
-            activateWindow(titlePrefix: "Thermal Sensors")
-        }
-    }
-}
-
-/// Opens the Disk Space & Cache Cleaner window.
-private struct OpenDiskCleanerButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Disk Space & Cache Cleaner…") {
-            openWindow(id: "disk-cleaner")
-            activateWindow(titlePrefix: "Disk Space")
-        }
-    }
-}
-
-/// Opens the Storage S.M.A.R.T. Inspector window.
-private struct OpenSmartInspectorButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Storage SMART Inspector…") {
-            openWindow(id: "smart-inspector")
-            activateWindow(titlePrefix: "Storage Health")
-        }
-    }
-}
-
-/// Opens the Battery Health & Power Telemetry Inspector window.
-private struct OpenBatteryInspectorButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Battery & Power Inspector…") {
-            openWindow(id: "battery-inspector")
-            activateWindow(titlePrefix: "Battery Health")
-        }
-    }
-}
-
-/// Opens the Alert Channels & Webhooks window.
-private struct OpenAlertSettingsButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Alert Settings…") {
-            openWindow(id: "alert-settings")
-            activateWindow(titlePrefix: "Alert Channels")
-        }
-    }
-}
-
-/// Opens the Usage History window.
-private struct OpenUsageHistoryButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Usage History…") {
-            openWindow(id: "usage-history")
-            activateWindow(titlePrefix: "Usage History")
-        }
-    }
-}
-
-
-/// Menu bar label: shows live metric text when any metric toggle is on and
-/// data is available, otherwise the static template icon.
-private struct MenuBarLabel: View {
-    let store: MetricsStore
-    let icon: NSImage
-
-    @AppStorage(WidgetSettings.menuBarShowCPUKey)     private var showCPU     = WidgetSettings.defaultMenuBarShowCPU
-    @AppStorage(WidgetSettings.menuBarShowMemoryKey)  private var showMemory  = WidgetSettings.defaultMenuBarShowMemory
-    @AppStorage(WidgetSettings.menuBarShowTempKey)    private var showTemp    = WidgetSettings.defaultMenuBarShowTemp
-    @AppStorage(WidgetSettings.menuBarShowNetworkKey) private var showNetwork = WidgetSettings.defaultMenuBarShowNetwork
-    @AppStorage(WidgetSettings.menuBarShowDiskKey)    private var showDisk    = WidgetSettings.defaultMenuBarShowDisk
-
-    var body: some View {
-        let values = MenuBarValues(
-            cpuFraction: store.cpu?.totalUsage,
-            memFraction: store.memory?.usedFraction,
-            temperatureC: store.cpuTemperature,
-            netDownBytesPerSec: store.netRates?.download,
-            netUpBytesPerSec: store.netRates?.upload,
-            diskReadBytesPerSec: store.diskIO?.read,
-            diskWriteBytesPerSec: store.diskIO?.write
-        )
-        let metrics = MenuBarText.metrics(values) { kind in
-            switch kind {
-            case .cpu:     return showCPU
-            case .memory:  return showMemory
-            case .temp:    return showTemp
-            case .network: return showNetwork
-            case .disk:    return showDisk
-            }
-        }
-        Image(nsImage: metrics.isEmpty ? icon : Self.image(for: metrics))
-    }
-
-    private static func image(for metrics: [MenuBarMetric]) -> NSImage {
-        let labelFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
-        let valueFont = NSFont.monospacedSystemFont(ofSize: 14, weight: .semibold)
-        let stackFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
-
-        func attrs(_ font: NSFont) -> [NSAttributedString.Key: Any] {
-            [.font: font, .foregroundColor: NSColor.black]
-        }
-
-        let cells = metrics.map { metric -> (top: NSAttributedString, bottom: NSAttributedString, topFont: NSFont, bottomFont: NSFont, width: CGFloat) in
-            let topFont = metric.stacked ? stackFont : labelFont
-            let bottomFont = metric.stacked ? stackFont : valueFont
-            let top = NSAttributedString(string: metric.label, attributes: attrs(topFont))
-            let bottom = NSAttributedString(string: metric.value, attributes: attrs(bottomFont))
-            return (top, bottom, topFont, bottomFont, ceil(max(top.size().width, bottom.size().width)))
-        }
-
-        let columnGap: CGFloat = 16
-        let rowGap: CGFloat = 3
-        let vPad: CGFloat = 2
-        let bottomCap = cells.map { $0.bottomFont.capHeight }.max() ?? valueFont.capHeight
-        let topCap = cells.map { $0.topFont.capHeight }.max() ?? labelFont.capHeight
-        let width = cells.reduce(0) { $0 + $1.width } + columnGap * CGFloat(max(0, cells.count - 1))
-        let height = ceil(bottomCap + rowGap + topCap + vPad * 2)
-        let bottomBaseline = vPad
-        let topBaseline = bottomCap + rowGap + vPad
-
-        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
-            var x: CGFloat = 0
-            for cell in cells {
-                cell.bottom.draw(at: NSPoint(x: x, y: bottomBaseline + cell.bottomFont.descender))
-                cell.top.draw(at: NSPoint(x: x, y: topBaseline + cell.topFont.descender))
-                x += cell.width + columnGap
-            }
-            return true
-        }
-        image.isTemplate = true
-
-        let thickness = NSStatusBar.system.thickness
-        if height > thickness {
-            image.size = NSSize(width: width * thickness / height, height: thickness)
-        }
-        return image
-    }
-}
-
-/// "Launch at login" menu item backed by SMAppService.
-private struct LaunchAtLoginToggle: View {
-    @State private var enabled = SMAppService.mainApp.status == .enabled
-
-    var body: some View {
-        Toggle("Launch at login", isOn: Binding(
-            get: { enabled },
-            set: { newValue in
-                do {
-                    if newValue {
-                        try SMAppService.mainApp.register()
-                    } else {
-                        try SMAppService.mainApp.unregister()
-                    }
-                    enabled = newValue
-                } catch {
-                    enabled = SMAppService.mainApp.status == .enabled
-                }
-            }
-        ))
     }
 }
 
@@ -665,16 +69,16 @@ final class DesktopWindow: NSWindow {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private lazy var inspectors = InspectorWindows(store: store, history: usageHistory)
     private var window: DesktopWindow?
     let store = MetricsStore()
     let usageHistory = UsageHistoryStore(persistence: .init())
+    private var statusBar: StatusBarController?
     private var updateTimer: Timer?
     private var geometryObserver: AnyCancellable?
     private var isLiveResizing = false
 
-    private var lastRefreshInterval: Double = UserDefaults.standard.object(
-        forKey: WidgetSettings.refreshIntervalKey
-    ) as? Double ?? WidgetSettings.defaultRefreshInterval
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let idx = CommandLine.arguments.firstIndex(of: "--notify") {
@@ -687,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
 
+        InspectorWindows.installMainMenu()
         NSApp.setActivationPolicy(.accessory) // Menu bar only, no Dock clutter
         NSWindow.allowsAutomaticWindowTabbing = false
 
@@ -695,11 +100,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
 
 
+        UserDefaults.standard.register(defaults: [WidgetSettings.autoCheckUpdatesKey: WidgetSettings.defaultAutoCheckUpdates])
         store.start()
         usageHistory.start(reading: store)
 
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        statusBar = StatusBarController(store: store)
         scheduleAutomaticUpdateCheck()
 
         let window = DesktopWindow(
@@ -720,20 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         window.isOpaque = false
         window.hasShadow = false // Clean crisp rounded card, zero outer fuzzy box/lines
 
-        let hostingView = WidgetHostingView(rootView: WidgetRootView(store: store))
-        // The window size is owned by syncWindowSize() (stored width/height +
-        // measured content height). No hosting-view window constraints, so
-        // AppKit and SwiftUI never fight over the frame.
-        hostingView.sizingOptions = []
-        window.contentView = hostingView
-
         window.center()
         window.setFrameAutosaveName("OspreyWidgetWindow")
 
         self.window = window
-        if WidgetSettings.isVisible(in: .standard) {
-            window.orderFrontRegardless()
-        }
+        reconcileVisibility()
 
         syncWindowSize()
 
@@ -834,7 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             forName: NSNotification.Name("OpenInspectorWindow"),
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            if let id = notification.object as? String {
+                MainActor.assumeIsolated {
+                    self?.inspectors.open(id)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 MainActor.assumeIsolated {
                     self?.updateDockVisibility()
@@ -847,19 +251,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             object: nil,
             queue: .main
         ) { _ in
-            for win in NSApp.windows where !(win is DesktopWindow) {
+            for win in NSApp.windows where isInspectorWindow(win) {
                 win.level = .normal
             }
         }
 
         // Support inter-process opening of inspector windows
-        DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("com.kraloveckey.osprey.open"),
-            object: nil,
-            queue: .main
-        ) { notification in
-            if let id = notification.object as? String {
-                NotificationCenter.default.post(name: NSNotification.Name("OpenInspectorWindow"), object: id)
+        for name in ["com.kraloveckey.osprey.open", "com.kraloveckey.osprey.openWindow"] {
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(name),
+                object: nil,
+                queue: .main
+            ) { notification in
+                if let id = notification.object as? String {
+                    NotificationCenter.default.post(name: .init("OpenInspectorWindow"), object: id)
+                }
             }
         }
 
@@ -890,8 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.store.refreshDiskUsage()
-                self?.store.refreshAdvisory()
+                self?.store.scheduleStorageRefresh()
             }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -900,8 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.store.refreshDiskUsage()
-                self?.store.refreshAdvisory()
+                self?.store.scheduleStorageRefresh()
             }
         }
 
@@ -912,7 +316,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.syncWindowSize()
-                self?.restartStoreIfIntervalChanged()
+                self?.statusBar?.settingsChanged()
+                self?.store.adaptTimerIntervals()
                 self?.reconcileVisibility()
                 self?.reconcileWindowLevel()
             }
@@ -1040,21 +445,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         window.setFrame(newFrame, display: true, animate: false)
     }
 
-    private func restartStoreIfIntervalChanged() {
-        let current = UserDefaults.standard.object(forKey: WidgetSettings.refreshIntervalKey) as? Double
-            ?? WidgetSettings.defaultRefreshInterval
-        guard current != lastRefreshInterval else { return }
-        lastRefreshInterval = current
-        store.start()
+    private func attachWidget(to window: DesktopWindow) {
+        let hostingView = WidgetHostingView(rootView: WidgetRootView(store: store))
+        // The window size is owned by syncWindowSize() (stored width/height +
+        // measured content height). No hosting-view window constraints, so
+        // AppKit and SwiftUI never fight over the frame.
+        hostingView.sizingOptions = []
+        window.contentView = hostingView
     }
 
     private func reconcileVisibility() {
         guard let window else { return }
         let shouldBeVisible = WidgetSettings.isVisible(in: .standard)
         if shouldBeVisible, !window.isVisible {
+            attachWidget(to: window)
             window.orderFrontRegardless()
         } else if !shouldBeVisible, window.isVisible {
+            OverviewPopover.shared.close(ifAnchoredIn: window)
             window.orderOut(nil)
+            window.contentView = nil
             if UserDefaults.standard.bool(forKey: WidgetSettings.alwaysOnTopKey) {
                 UserDefaults.standard.set(false, forKey: WidgetSettings.alwaysOnTopKey)
             }
@@ -1094,7 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             let res = await UpdateChecker.checkLatestRelease()
             if let update = res.update, update.isNewer {
                 await MainActor.run {
-                    NotificationCenter.default.post(name: NSNotification.Name("OspreyNewUpdateDetected"), object: update.version)
+                    self.statusBar?.availableUpdate = update.version
                     sendUpdateNotification(version: update.version)
                 }
             }
@@ -1134,6 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        statusBar = nil
         updateTimer?.invalidate()
         updateTimer = nil
         store.stop()

@@ -31,10 +31,10 @@ public final class UsageHistoryStore {
         self.persistence = persistence
         self.retention = retention
         self.sampleInterval = sampleInterval
-        let loaded = UsageHistoryMath.pruned(persistence.loadAll(), now: Date(), retention: retention)
-        self.samples = loaded
-        // Compact once at startup so a pruned load doesn't leave stale lines on disk.
-        persistence.rewrite(loaded)
+        let loaded = persistence.loadAll()
+        let retained = UsageHistoryMath.pruned(loaded, now: Date(), retention: retention)
+        self.samples = retained
+        if retained.count < loaded.count { persistence.rewrite(retained) }
         self.lastCompactedAt = Date()
     }
 

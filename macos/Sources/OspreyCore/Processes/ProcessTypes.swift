@@ -3,12 +3,14 @@ public struct ProcSample: Equatable, Sendable {
     public let pid: Int32
     public let name: String
     public let cpuTimeNs: UInt64
+    public let startTime: UInt64
     public let memoryBytes: UInt64
 
-    public init(pid: Int32, name: String, cpuTimeNs: UInt64, memoryBytes: UInt64) {
+    public init(pid: Int32, name: String, cpuTimeNs: UInt64, memoryBytes: UInt64, startTime: UInt64 = 0) {
         self.pid = pid
         self.name = name
         self.cpuTimeNs = cpuTimeNs
+        self.startTime = startTime
         self.memoryBytes = memoryBytes
     }
 }
@@ -19,12 +21,14 @@ public struct ProcessUsage: Equatable, Sendable {
     public let pid: Int32 // stable identity for SwiftUI lists (names can repeat)
     public let name: String
     public let cpuFraction: Double
+    public let startTime: UInt64
     public let memoryBytes: UInt64
 
-    public init(pid: Int32, name: String, cpuFraction: Double, memoryBytes: UInt64) {
+    public init(pid: Int32, name: String, cpuFraction: Double, memoryBytes: UInt64, startTime: UInt64 = 0) {
         self.pid = pid
         self.name = name
         self.cpuFraction = cpuFraction
+        self.startTime = startTime
         self.memoryBytes = memoryBytes
     }
 }

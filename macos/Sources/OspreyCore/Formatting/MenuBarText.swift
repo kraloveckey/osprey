@@ -75,7 +75,7 @@ public enum MenuBarText {
         }
     }
 
-    private static func metric(_ kind: MenuBarMetricKind, _ v: MenuBarValues) -> MenuBarMetric? {
+    public static func metric(_ kind: MenuBarMetricKind, _ v: MenuBarValues) -> MenuBarMetric? {
         switch kind {
         case .cpu:     return v.cpuFraction.map { MenuBarMetric(label: "CPU", value: percent($0)) }
         case .memory:  return v.memFraction.map { MenuBarMetric(label: "MEM", value: percent($0)) }
@@ -97,5 +97,17 @@ public enum MenuBarText {
 
     private static func degrees(_ celsius: Double) -> String {
         "\(Int(celsius.rounded()))°"
+    }
+}
+
+public extension MenuBarMetricKind {
+    var overview: OverviewResource {
+        switch self {
+        case .cpu: .cpu
+        case .temp: .thermals
+        case .memory: .memory
+        case .network: .network
+        case .disk: .disk
+        }
     }
 }

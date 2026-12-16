@@ -30,7 +30,7 @@ public enum ProcessMath {
         rows.reserveCapacity(current.count)
 
         for sample in current {
-            guard let prev = prevMap[sample.pid] else { continue } // new pid → skip
+            guard let prev = prevMap[sample.pid], prev.startTime == sample.startTime else { continue } // new pid → skip
             let deltaNs = sample.cpuTimeNs >= prev.cpuTimeNs
                 ? sample.cpuTimeNs - prev.cpuTimeNs
                 : 0 // counter regressed – clamp to 0
@@ -38,7 +38,8 @@ public enum ProcessMath {
                 pid: sample.pid,
                 name: sample.name,
                 cpuFraction: Double(deltaNs) / intervalNs,
-                memoryBytes: sample.memoryBytes
+                memoryBytes: sample.memoryBytes,
+                startTime: sample.startTime
             ))
         }
 

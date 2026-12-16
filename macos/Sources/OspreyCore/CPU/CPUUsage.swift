@@ -3,10 +3,8 @@
 public enum CPUUsage {
     public static func perCore(previous: CPUSample, current: CPUSample) -> [Double] {
         zip(previous.cores, current.cores).map { prev, cur in
-            let deltaTotal = cur.total &- prev.total
-            guard deltaTotal > 0 else { return 0 }
-            // min: guards against kernel anomalies (ticks can roll back in rare power-state cases)
-            return min(1.0, Double(cur.busy &- prev.busy) / Double(deltaTotal))
+            let delta = cur.delta(since: prev)
+            return delta.total > 0 ? Double(delta.busy) / Double(delta.total) : 0
         }
     }
 
@@ -16,8 +14,9 @@ public enum CPUUsage {
         var busy: UInt64 = 0
         var all: UInt64 = 0
         for (prev, cur) in zip(previous.cores, current.cores) {
-            busy &+= cur.busy &- prev.busy
-            all &+= cur.total &- prev.total
+            let delta = cur.delta(since: prev)
+            busy += delta.busy
+            all += delta.total
         }
         guard all > 0 else { return 0 }
         return min(1.0, Double(busy) / Double(all))
@@ -37,12 +36,27 @@ public enum CPUUsage {
         loadAverage: [Double],
         topCount: Int = 3
     ) -> CPUSnapshot {
-        let usages = perCore(previous: previous, current: current)
-        return CPUSnapshot(
-            totalUsage: total(previous: previous, current: current),
+        var usages = [Double]()
+        usages.reserveCapacity(min(previous.cores.count, current.cores.count))
+        var user: UInt64 = 0
+        var system: UInt64 = 0
+        var ticks: UInt64 = 0
+        for (prev, cur) in zip(previous.cores, current.cores) {
+            let delta = cur.delta(since: prev)
+            usages.append(delta.total > 0 ? Double(delta.busy) / Double(delta.total) : 0)
+            user += delta.user + delta.nice
+            system += delta.system
+            ticks += delta.total
+        }
+        var snapshot = CPUSnapshot(
+            totalUsage: ticks > 0 ? Double(user + system) / Double(ticks) : 0,
             topCores: topCores(usages, count: topCount),
             loadAverage: loadAverage,
             coreCount: usages.count
         )
+        snapshot.userFraction = ticks > 0 ? Double(user) / Double(ticks) : 0
+        snapshot.systemFraction = ticks > 0 ? Double(system) / Double(ticks) : 0
+        snapshot.perCore = usages
+        return snapshot
     }
 }

@@ -8,17 +8,29 @@ import Observation
 @MainActor
 @Observable
 public final class MetricsStore {
+    @ObservationIgnored private var stressSession: StressController?
+    var stressController: StressController {
+        if let stressSession { return stressSession }
+        let controller = StressController()
+        stressSession = controller
+        return controller
+    }
+    private(set) var thermalState = ProcessInfo.processInfo.thermalState
+    private(set) var cpuTemperatureHistory = History()
     public private(set) var cpu: CPUSnapshot?
     public private(set) var memory: MemorySnapshot?
     public private(set) var diskUsage: DiskUsageSnapshot?
     public private(set) var diskIO: DiskIORates?
     public private(set) var power: PowerSnapshot?
     public private(set) var cpuTemperature: Double?
+    private(set) var gpuTemperature: Double?
     public private(set) var netRates: NetIORates?
     public private(set) var networkInfo: NetworkInfo?
     public private(set) var topProcesses: [ProcessUsage] = []
     public private(set) var systemInfo: SystemInfoSnapshot?
     public private(set) var healthScore: Int = 100
+    private(set) var memoryHistory = History()
+    private(set) var powerHistory = History()
     public private(set) var cpuHistory = History()
     public private(set) var netInHistory = History()
     public private(set) var netOutHistory = History()
@@ -39,8 +51,18 @@ public final class MetricsStore {
     @ObservationIgnored private let smartCollector = SMARTCollector()
 
     @ObservationIgnored private var previousCPU: CPUSample?
-    @ObservationIgnored private var previousIO: (counters: DiskIOCounters, at: Date)?
-    @ObservationIgnored private var previousNetIO: (counters: NetIOCounters, at: Date)?
+    private(set) var diskSession = TransferSession()
+    private(set) var networkSession = TransferSession()
+    private(set) var interfaces: [InterfaceDetails] = []
+    private(set) var volumes: [VolumeDetails] = []
+    private(set) var memoryPressure: Int?
+    private var rankings = ProcessRankings([])
+    var memoryProcesses: [ProcSample] { rankings.byMemory }
+    var memoryProcessCPU: [Int32: Double] { rankings.memoryCPU }
+
+    @ObservationIgnored private var lastSMARTPoll: TimeInterval?
+    @ObservationIgnored var smartInspectorVisible = false
+    @ObservationIgnored private var storageRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var previousProcs: (samples: [ProcSample], at: Date)?
     @ObservationIgnored private var timers: [Timer] = []
     @ObservationIgnored private var powerWatcherSource: CFRunLoopSource?
@@ -96,14 +118,13 @@ public final class MetricsStore {
 
     public func start() {
         stop() // a repeated start() must not leave stale timers in the RunLoop
+        diskSession = TransferSession()
+        networkSession = TransferSession()
         refreshFast()
         refreshProcesses()
         refreshDiskUsage()
         refreshPower()
         refreshAdvisory()
-        networkInfo = networkCollector.info()
-        systemInfo = systemInfoCollector.sample()
-
         startHardwareWatchers()
 
         powerStateObserver = NotificationCenter.default.addObserver(
@@ -126,7 +147,7 @@ public final class MetricsStore {
         timers = [
             makeTimer(interval, tolerance: interval * 0.2) { $0.refreshFast() },
             makeTimer(5, tolerance: 1) { $0.refreshProcesses() },
-            makeTimer(10, tolerance: 2) { $0.refreshAdvisory() },
+            makeTimer(10, tolerance: 2) { $0.pollAdvisory() },
             makeTimer(60, tolerance: 15) { $0.refreshDiskUsage() },
             makeTimer(30, tolerance: 8) { $0.refreshPower() },
         ]
@@ -168,8 +189,7 @@ public final class MetricsStore {
                 guard let context else { return }
                 let store = Unmanaged<MetricsStore>.fromOpaque(context).takeUnretainedValue()
                 Task { @MainActor in
-                    store.refreshDiskUsage()
-                    store.refreshAdvisory()
+                    store.scheduleStorageRefresh()
                 }
             }, Unmanaged.passUnretained(self).toOpaque())
 
@@ -180,11 +200,20 @@ public final class MetricsStore {
                     let diskId = String(cString: bsdName)
                     Task { @MainActor in
                         store.removeDrive(diskId: diskId)
-                        store.refreshDiskUsage()
-                        store.refreshAdvisory()
+                        store.scheduleStorageRefresh()
                     }
                 }
             }, Unmanaged.passUnretained(self).toOpaque())
+        }
+    }
+
+    /// Disk Arbitration and workspace notifications can describe several volumes on one device.
+    public func scheduleStorageRefresh() {
+        storageRefreshTask?.cancel()
+        storageRefreshTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            self?.refreshDiskUsage()
+            self?.refreshAdvisory()
         }
     }
 
@@ -205,6 +234,8 @@ public final class MetricsStore {
     }
 
     public func stop() {
+        storageRefreshTask?.cancel()
+        storageRefreshTask = nil
         timers.forEach { $0.invalidate() }
         timers = []
         if let powerWatcherSource {
@@ -229,44 +260,34 @@ public final class MetricsStore {
                 )
                 if let snapshot = cpu {
                     cpuHistory.push(snapshot.totalUsage)
+                    stressSession?.recordCPU(snapshot.totalUsage)
                 }
             }
             previousCPU = ticks
         }
         if let mem = memoryCollector.sample() {
             memory = mem
+            memoryHistory.push(mem.usedFraction)
         }
-        if let counters = diskCollector.ioCounters() {
-            let now = Date()
-            if let prev = previousIO {
-                let rates = DiskIO.rates(
-                    previous: prev.counters,
-                    current: counters,
-                    interval: now.timeIntervalSince(prev.at)
-                )
-                diskIO = rates
-                diskReadHistory.push(rates.read)
-                diskWriteHistory.push(rates.write)
-            }
-            previousIO = (counters, now)
+        memoryPressure = KernelValue.integer("kern.memorystatus_vm_pressure_level")
+        let now = ProcessInfo.processInfo.systemUptime
+        diskSession.record(diskCollector.deviceCounters(), at: now)
+        if diskSession.hasRates {
+            let stats = diskSession.stats
+            diskIO = DiskIORates(read: stats.incomingRate, write: stats.outgoingRate)
+            diskReadHistory.push(stats.incomingRate)
+            diskWriteHistory.push(stats.outgoingRate)
         } else {
-            previousIO = nil // IOKit failure -> next sample pair starts fresh
+            diskIO = nil
         }
-        if let counters = networkCollector.ioCounters() {
-            let now = Date()
-            if let prev = previousNetIO {
-                let rates = NetIO.rates(
-                    previous: prev.counters,
-                    current: counters,
-                    interval: now.timeIntervalSince(prev.at)
-                )
-                netRates = rates
-                netInHistory.push(rates.download)
-                netOutHistory.push(rates.upload)
-            }
-            previousNetIO = (counters, now)
+        networkSession.record(networkCollector.interfaceCounters(), at: now)
+        if networkSession.hasRates {
+            let stats = networkSession.stats
+            netRates = NetIORates(download: stats.incomingRate, upload: stats.outgoingRate)
+            netInHistory.push(stats.incomingRate)
+            netOutHistory.push(stats.outgoingRate)
         } else {
-            previousNetIO = nil // getifaddrs failure -> next sample pair starts fresh
+            netRates = nil
         }
         healthScore = HealthScore.compute(
             cpu: cpu?.totalUsage,
@@ -300,6 +321,7 @@ public final class MetricsStore {
             }
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.rankings = ProcessRankings(procSamples, previous: prev?.samples ?? [], interval: prev.map { now.timeIntervalSince($0.at) } ?? 0)
                 self.isSamplingProcesses = false
                 if !procSamples.isEmpty {
                     if !calculatedTop.isEmpty {
@@ -315,7 +337,8 @@ public final class MetricsStore {
 
     /// Disk usage: every 60 seconds (changes slowly).
     public func refreshDiskUsage() {
-        if let usage = diskCollector.usage() {
+        volumes = diskCollector.volumes()
+        if let usage = volumes.first(where: { $0.id == "/" })?.usage ?? diskCollector.usage() {
             diskUsage = usage
         }
     }
@@ -323,19 +346,39 @@ public final class MetricsStore {
     /// Battery + network interface info + system info: every 30 seconds.
     public func refreshPower() {
         power = powerCollector.sample()
+        if let power { powerHistory.push(power.levelFraction) }
         cpuTemperature = smcTemperature.cpuTemperature()
+        gpuTemperature = smcTemperature.gpuTemperature()
+        if let cpuTemperature { cpuTemperatureHistory.push(cpuTemperature) }
+        thermalState = ProcessInfo.processInfo.thermalState
+        stressSession?.recordTemperature(cpuTemperature)
         networkInfo = networkCollector.info()
+        interfaces = networkCollector.interfaces()
         systemInfo = systemInfoCollector.sample()
         adaptTimerIntervals()
     }
 
-    /// Advisory + S.M.A.R.T. storage telemetry: every 10 seconds.
+    private func pollAdvisory() {
+        advisory = advisoryCollector.sample()
+        guard !isSamplingSMART else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if smartInspectorVisible || smart?.isOverheating == true || now - (lastSMARTPoll ?? -.infinity) >= 60 {
+            refreshSMART()
+        }
+    }
+
+    /// Manual refreshes and disk changes bypass the background SMART cadence.
     public func refreshAdvisory() {
         advisory = advisoryCollector.sample()
+        refreshSMART()
+    }
+
+    private func refreshSMART() {
         if isSamplingSMART {
             needsResampleSMART = true
             return
         }
+        lastSMARTPoll = ProcessInfo.processInfo.systemUptime
         isSamplingSMART = true
         needsResampleSMART = false
         let collector = smartCollector
@@ -345,10 +388,32 @@ public final class MetricsStore {
                 self?.smart = snapshot
                 self?.isSamplingSMART = false
                 if self?.needsResampleSMART == true {
-                    self?.refreshAdvisory()
+                    self?.refreshSMART()
                 }
             }
         }
     }
 }
 
+
+
+/// Most samples only feed CPU history. Rank memory once, on the first request for this sample.
+private final class ProcessRankings {
+    let samples: [ProcSample]
+    lazy var byMemory = Array(samples.sorted {
+        if $0.memoryBytes == $1.memoryBytes { return $0.pid < $1.pid }
+        return $0.memoryBytes > $1.memoryBytes
+    }.prefix(8))
+
+    private let previous: [ProcSample]
+    private let interval: TimeInterval
+    lazy var memoryCPU = Dictionary(uniqueKeysWithValues:
+        ProcessMath.top(previous: previous, current: byMemory, interval: interval, count: byMemory.count)
+            .map { ($0.pid, $0.cpuFraction) })
+
+    init(_ samples: [ProcSample], previous: [ProcSample] = [], interval: TimeInterval = 0) {
+        self.samples = samples
+        self.previous = previous
+        self.interval = interval
+    }
+}

@@ -65,7 +65,6 @@ private enum SizePreset: CaseIterable {
 /// the bottom edge and the corner zoom the whole widget proportionally.
 public struct WidgetRootView: View {
     let store: MetricsStore
-    @Environment(\.openWindow) private var openWindow
     @ObservedObject private var geometry = WidgetGeometry.shared
 
     @AppStorage(WidgetSettings.positionLockedKey) private var positionLocked = false
@@ -287,6 +286,7 @@ public struct WidgetRootView: View {
             size: WidgetSettings.clampFontSize(fontSize) * cs,
             style: WidgetSettings.resolveFontStyle(fontStyle)
         ))
+        .environment(store)
         .environment(\.contentScale, cs)
         .padding(outerPadding)
         .frame(
@@ -315,18 +315,7 @@ public struct WidgetRootView: View {
             height: displayHeight.map { $0 * CGFloat(liveResizeFactor) },
             alignment: .topLeading
         )
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenInspectorWindow"))) { notif in
-            if let id = notif.object as? String {
-                openWindow(id: id)
-                NSApp.activate(ignoringOtherApps: true)
-            }
-        }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: NSNotification.Name("com.kraloveckey.osprey.openWindow"))) { notif in
-            if let id = notif.object as? String {
-                openWindow(id: id)
-                NSApp.activate(ignoringOtherApps: true)
-            }
-        }
+
     }
 
     // MARK: - Grid row
@@ -365,7 +354,9 @@ public struct WidgetRootView: View {
                     .foregroundStyle(Theme.header)
             }
 
-            if let adv = store.advisory, adv.shouldReboot {
+            if let adv = store.advisory {
+                let optimal = adv.level == "optimal"
+                let color = optimal ? Color.green : Color.red
                 Button {
                     AdvisoryCollector.sendNativeNotification(
                         title: "Osprey Advisory",
@@ -373,15 +364,15 @@ public struct WidgetRootView: View {
                     )
                 } label: {
                     HStack(spacing: 3 * cs) {
-                        Image(systemName: "exclamationmark.triangle.fill")
+                        Image(systemName: optimal ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .font(.system(size: 9 * cs))
-                        Text("\(adv.swapUsedFormatted) Swap")
+                        Text(adv.shouldReboot ? "\(adv.level.capitalized) · \(adv.swapUsedFormatted) Swap" : adv.level.capitalized)
                             .font(.system(size: 10 * cs, weight: .bold))
                     }
                     .padding(.horizontal, 6 * cs)
                     .padding(.vertical, 2 * cs)
-                    .background(Theme.danger.opacity(0.2))
-                    .foregroundStyle(Theme.danger)
+                    .background(color.opacity(0.16))
+                    .foregroundStyle(color)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -390,6 +381,7 @@ public struct WidgetRootView: View {
 
             Spacer()
             HStack(spacing: 4 * cs) {
+                OverviewAnchor(resource: .overview, store: store).frame(width: 18 * cs, height: 16 * cs)
                 activityMonitorButton
                 sizeButtons
                 zoomButtons

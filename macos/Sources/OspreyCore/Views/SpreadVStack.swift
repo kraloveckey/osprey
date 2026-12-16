@@ -73,8 +73,20 @@ struct SpreadVStack: Layout {
         index < pinnedCount ? (pinnedSpacing ?? spacing) : spacing
     }
 
-    private func idealHeights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
-        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    struct Cache {
+        var width: CGFloat?
+        var sizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func sizes(_ subviews: Subviews, width: CGFloat?, cache: inout Cache) -> [CGSize] {
+        if cache.width != width || cache.sizes.count != subviews.count {
+            cache.width = width
+            let proposal = ProposedViewSize(width: width, height: nil)
+            cache.sizes = subviews.map { $0.sizeThatFits(proposal) }
+        }
+        return cache.sizes
     }
 
     private func naturalHeight(of heights: [CGFloat]) -> CGFloat {
@@ -84,15 +96,16 @@ struct SpreadVStack: Layout {
         return total
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
-        let natural = naturalHeight(of: idealHeights(subviews, width: width))
+        let measured = sizes(subviews, width: width, cache: &cache)
+        let natural = naturalHeight(of: measured.map(\.height))
         if let padding = reportsNaturalHeight, let width, width > 0 {
             WidgetGeometry.report((natural + padding) / max(reportScale, 0.01), tolerance: reportTolerance)
         }
 
         let resolvedWidth = width
-            ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max()
+            ?? measured.map(\.width).max()
             ?? 0
         var height = natural
         if let proposed = proposal.height, proposed.isFinite {
@@ -101,9 +114,9 @@ struct SpreadVStack: Layout {
         return CGSize(width: resolvedWidth, height: height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard !subviews.isEmpty else { return }
-        let heights = idealHeights(subviews, width: bounds.width)
+        let heights = sizes(subviews, width: bounds.width, cache: &cache).map(\.height)
         let extra = max(0, bounds.height - naturalHeight(of: heights))
         let count = subviews.count
         let flexibleGaps = max(0, count - 1 - pinnedCount)

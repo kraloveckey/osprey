@@ -70,15 +70,66 @@ Configurable thermal thresholds, SSD swap wear warnings, and real-time webhook d
 </p>
 
 ### 10. Menu Bar Extra & Quick Actions
-Compact menu bar dropdown with live metrics, reboot advisory dialog, and inspector window shortcuts:
-<p align="center">
-  <img src="docs/assets/menu-bar-dropdown.png" width="460" alt="Osprey Menu Bar Extra">
-</p>
+Left-click a menu bar reading for its resource overview. Right-click or Control-click any reading for settings and inspectors. The status icon also opens this menu. Under **Settings → Menu bar metrics**, enable **System overview** for a dashboard shortcut, or turn off **Status icon**. If all other buttons are unavailable, Osprey shows the status icon so you can reach settings. A green check means Optimal. A red triangle signals Warning or Critical.
 
 ### 11. In-App Software Update Service
 Zero-dependency GitHub release version checking with semantic comparison, release notes rendering, and direct installation:
 <p align="center">
   <img src="docs/assets/update-window.png" width="580" alt="Osprey In-App Update Service">
+</p>
+
+### 12. Resource Overview
+
+Open **Resource Overview…** from the menu, click the grid in the widget title bar, or enable the optional dashboard button in the menu bar. The Overview tab comes first. Its eight cards open the corresponding resource details. Right-click a card for its contextual command. The chart beside a widget section opens that section directly. To dismiss a popover, click outside, click its anchor again, press Escape or use the close button.
+
+- **CPU** shows user, system and idle time, every logical core, load averages and the busiest processes. A process using one full core reads 100%. Temperature and nominal CPU frequency appear when macOS supplies them.
+- **Memory** shows the footprint of the largest accessible processes, memory pressure, swap and a breakdown of physical memory.
+- **Power** shows charge, health, cycles, reported adapter rating, voltage, signed battery current and power flow, and remaining, full and design charge capacity when available. **Processes** combines CPU and memory rankings. In either ranking, click the × beside a process and choose **Quit** or **Force Quit**. Osprey checks the process start time before sending the signal.
+- **GPU** shows device and engine utilization where the driver exposes counters. The client list ranks processes by open GPU connections. GPU utilization sampling runs while the panel is open. Its client list refreshes at most once per ten seconds. Connection counts and engine utilization are labeled separately.
+- **Thermals** shows the macOS thermal state, available CPU, GPU and battery temperatures, and recent CPU temperature samples. The temperature item in the menu bar opens this view directly.
+- **Network and disk** show current rates, peaks, averages and bytes transferred during the monitoring session. Network details include interface addresses and traffic. Disk details include recent read and write graphs, capacity and available space on mounted local volumes.
+
+<p align="center">
+  <img src="docs/assets/system-overview.png" width="395" alt="Osprey system dashboard with clickable resource cards">
+  <img src="docs/assets/resource-overview.png" width="395" alt="Osprey CPU overview showing system and user activity, load averages and processes on Apple M5">
+</p>
+
+<details>
+<summary>More resource screenshots</summary>
+
+<p align="center">
+  <img src="docs/assets/overview-memory.png" width="370" alt="Memory overview in Osprey">
+  <img src="docs/assets/overview-gpu.png" width="370" alt="GPU overview in Osprey">
+</p>
+
+<p align="center">
+  <img src="docs/assets/overview-power.png" width="370" alt="Power overview in Osprey">
+  <img src="docs/assets/overview-processes.png" width="370" alt="Processes overview in Osprey">
+</p>
+
+<p align="center">
+  <img src="docs/assets/overview-network.png" width="370" alt="Network overview in Osprey">
+  <img src="docs/assets/overview-disk.png" width="370" alt="Disk overview in Osprey">
+</p>
+
+<p align="center">
+  <img src="docs/assets/overview-thermals.png" width="370" alt="Thermals overview in Osprey">
+</p>
+
+</details>
+
+The refresh setting controls live CPU and transfer metrics. Background SMART scans run about once per minute, and every ten seconds while the SMART inspector is open or a drive reports overheating. Manual refreshes and disk changes trigger a scan. Changing the refresh interval keeps session totals and history intact.
+
+### 13. CPU and GPU Stress Tests
+
+Open **Stress Tests…** from the menu bar. Click **Run** beside a CPU group or Metal device, then **Stop** to finish early. Each run lasts up to 60 seconds. Closing the window stops its workloads. CPU profiles use the physical core count for each performance level reported by macOS and request a scheduling priority. macOS controls core placement. Macs without named core groups get a general CPU test.
+
+**Session summary** counts the available profiles whose latest run reached its time limit. It names profiles that failed, stopped early, are still running, have not run, or are unavailable. The summary flags profiles that ended under serious or critical thermal pressure. Each CPU and Metal result includes a short conclusion. Failed runs include the error, and stopped runs retain their partial measurements.
+
+**Latest results** keeps the last run for each profile until Osprey quits. Each report shows the outcome, elapsed time, total CPU iterations or completed Metal dispatches, average throughput and the initial and final system thermal states. Reports include average and peak system-wide CPU activity over complete sampling intervals, the sample count, and peak sampled CPU temperature when a sensor reading arrived during the run. GPU throughput includes initialization time. Completion describes this workload over the measured interval.
+
+<p align="center">
+  <img src="docs/assets/stress-tests.png" width="500" alt="Osprey session summary and individual conclusion after a CPU stress test">
 </p>
 
 ---
@@ -313,7 +364,7 @@ Run the test suite:
 cargo test
 ```
 
-The unit tests cover NVMe Log Page 0x02 decoding, ATA S.M.A.R.T. parsing, byte/rate unit formatting, diagnostics text export, composite health score calculations, reboot advisory evaluation, and Linux block-device filtering. CI runs them on macOS, Linux x86_64 and Linux arm64.
+The unit tests cover NVMe Log Page 0x02 decoding, ATA S.M.A.R.T. parsing, byte/rate unit formatting, diagnostics text export, composite health score calculations, reboot advisory evaluation, and Linux block-device filtering. CI runs them on macOS, Linux x86_64 and Linux arm64. On macOS, `swift test --package-path macos` also checks per-core tick rollover, transfer accounting, CPU workload cancellation and Metal execution when a device is available.
 
 ---
 

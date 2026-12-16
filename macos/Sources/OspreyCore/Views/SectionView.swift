@@ -6,12 +6,15 @@ import SwiftUI
 /// to the icon + title so window dragging from the rest of the section works.
 public struct SectionView<Content: View>: View {
     @Environment(\.contentScale) private var sz
+    @Environment(MetricsStore.self) private var store: MetricsStore?
+    let overview: OverviewResource?
     let icon: String
     let title: String
     var onHeaderTap: (() -> Void)? = nil
     @ViewBuilder let content: Content
 
-    public init(icon: String, title: String, onHeaderTap: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+    public init(icon: String, title: String, overview: OverviewResource? = nil, onHeaderTap: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.overview = overview
         self.icon = icon
         self.title = title
         self.onHeaderTap = onHeaderTap
@@ -39,6 +42,9 @@ public struct SectionView<Content: View>: View {
                 }
                 .help(onHeaderTap != nil ? "Open \(title) Details" : "Open Activity Monitor")
                 DottedLine()
+                if let overview, let store {
+                    OverviewAnchor(resource: overview, store: store).frame(width: 21 * sz, height: 16 * sz)
+                }
             }
             content
         }

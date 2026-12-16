@@ -84,10 +84,13 @@ public struct SMARTInspectorView: View {
         .frame(minWidth: 760, minHeight: 620)
         .background(Theme.background)
         .onAppear {
+            store.smartInspectorVisible = true
+            store.refreshAdvisory()
             if let first = drives.first {
                 selectedDiskId = first.diskId
             }
         }
+        .onDisappear { store.smartInspectorVisible = false }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("SwitchSMARTTab"))) { notif in
             if let tab = notif.object as? String {
                 if tab == "benchmark" { self.inspectorTab = .benchmark }

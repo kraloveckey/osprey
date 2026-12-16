@@ -12,6 +12,14 @@ public struct CoreTicks: Equatable {
         self.nice = nice
     }
 
+    func delta(since previous: Self) -> Self {
+        func ticks(_ now: UInt64, _ before: UInt64) -> UInt64 {
+            UInt64(UInt32(truncatingIfNeeded: now) &- UInt32(truncatingIfNeeded: before))
+        }
+        return Self(user: ticks(user, previous.user), system: ticks(system, previous.system),
+                    idle: ticks(idle, previous.idle), nice: ticks(nice, previous.nice))
+    }
+
     var busy: UInt64 { user &+ system &+ nice }
     var total: UInt64 { user &+ system &+ idle &+ nice }
 }
@@ -41,6 +49,9 @@ public struct CPUSnapshot: Equatable {
     public var totalUsage: Double      // 0...1
     public var topCores: [CoreUsage]
     public var loadAverage: [Double]   // 1 / 5 / 15 minutes
+    public var perCore: [Double] = []
+    public var userFraction: Double = 0
+    public var systemFraction: Double = 0
     public var coreCount: Int
 
     public init(totalUsage: Double, topCores: [CoreUsage], loadAverage: [Double], coreCount: Int) {

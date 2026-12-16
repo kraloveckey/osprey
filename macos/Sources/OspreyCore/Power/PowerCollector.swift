@@ -101,10 +101,12 @@ public struct PowerCollector {
         // Adapter & Cable inspection
         var adapterInfo: AdapterInfo? = nil
 
+        var reportedAdapterWatts: Int?
         if isConnected {
             let details = (battery?["AdapterDetails"] as? [String: Any])
                 ?? ((battery?["AppleRawAdapterDetails"] as? [[String: Any]])?.first)
-            let watts = details?["Watts"] as? Int ?? (battery?["Watts"] as? Int ?? 60)
+            reportedAdapterWatts = details?["Watts"] as? Int ?? battery?["Watts"] as? Int
+            let watts = reportedAdapterWatts ?? 60
             let adapterID = details?["AdapterID"] as? Int ?? 0
             let descStr = (details?["Description"] as? String) ?? ""
             let manufacturer = (details?["Manufacturer"] as? String) ?? ""
@@ -180,6 +182,10 @@ public struct PowerCollector {
             adapter: adapterInfo,
             voltageMillivolts: voltageMV,
             amperageMilliamp: amperageMA,
+            remainingCapacityMAh: rawCurrent,
+            fullCapacityMAh: rawMax,
+            designCapacityMAh: designCapacity,
+            reportedAdapterWatts: reportedAdapterWatts,
             systemWatts: systemWatts,
             isLowPowerMode: isLPM
         )

@@ -288,7 +288,7 @@ public struct ProcessInspectorView: View {
             // Actions
             HStack(spacing: 6) {
                 Button {
-                    terminateProcess(pid: proc.pid, name: proc.name, force: false)
+                    terminateProcess(proc, force: false)
                 } label: {
                     Text("Quit")
                         .font(.system(size: 10, weight: .semibold))
@@ -301,7 +301,7 @@ public struct ProcessInspectorView: View {
                 .help("Gracefully terminate process (SIGTERM)")
 
                 Button {
-                    terminateProcess(pid: proc.pid, name: proc.name, force: true)
+                    terminateProcess(proc, force: true)
                 } label: {
                     Text("Force Quit")
                         .font(.system(size: 10, weight: .semibold))
@@ -347,16 +347,16 @@ public struct ProcessInspectorView: View {
 
     // MARK: - Process Termination Helper
 
-    private func terminateProcess(pid: Int32, name: String, force: Bool) {
-        let signal = force ? SIGKILL : SIGTERM
-        let res = kill(pid, signal)
-        if res == 0 {
+    private func terminateProcess(_ proc: ProcessUsage, force: Bool) {
+        let pid = proc.pid, name = proc.name
+        do {
+            try ProcessTarget(pid: pid, name: name, startTime: proc.startTime).terminate(force: force)
             feedbackIsError = false
             feedbackMessage = "\(force ? "Force killed" : "Terminated") '\(name)' (PID: \(pid))."
             store.refreshProcesses()
-        } else {
+        } catch {
             feedbackIsError = true
-            let err = String(cString: strerror(errno))
+            let err = error.localizedDescription
             feedbackMessage = "Failed to terminate '\(name)' (PID: \(pid)): \(err)"
         }
 
