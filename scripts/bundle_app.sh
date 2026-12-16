@@ -59,7 +59,7 @@ cat <<EOF > "$CONTENTS/Info.plist"
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>6</string>
+    <string>7</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -74,6 +74,7 @@ chmod +x "$MACOS/Osprey"
 chmod +x "$MACOS/osprey-cli"
 
 # Ad-hoc sign for local execution and notification center authorization
-codesign --force --sign - "$APP_BUNDLE" 2>/dev/null || true
+codesign --force --sign - "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
 
 echo "==> Successfully created $APP_BUNDLE (v$VERSION)"

@@ -130,7 +130,9 @@ public struct UpdateView: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.header)
 
-                    Text("Osprey v\(info.version) is ready to install (current version: v\(CoreInfo.version)).")
+                    Text(info.downloadUrl == nil
+                         ? "The macOS app archive for v\(info.version) is not available yet. Check again shortly."
+                         : "Osprey v\(info.version) is ready to install (current version: v\(CoreInfo.version)).")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.dim)
                 }
@@ -189,12 +191,12 @@ public struct UpdateView: View {
                             }
                         }
                     } else {
-                        NSWorkspace.shared.open(info.htmlUrl)
+                        checkForUpdates()
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.down.circle.fill")
-                        Text("Download & Install Update")
+                        Image(systemName: info.downloadUrl == nil ? "arrow.clockwise" : "arrow.down.circle.fill")
+                        Text(info.downloadUrl == nil ? "Check Again" : "Download & Install Update")
                     }
                     .font(.system(size: 12, weight: .bold))
                     .frame(maxWidth: .infinity)
@@ -340,6 +342,7 @@ public struct UpdateView: View {
     }
 
     private func checkForUpdates() {
+        guard !isChecking else { return }
         isChecking = true
         errorMessage = nil
         hasChecked = true

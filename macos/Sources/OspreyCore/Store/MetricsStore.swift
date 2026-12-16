@@ -171,7 +171,7 @@ public final class MetricsStore {
             guard let context else { return }
             let store = Unmanaged<MetricsStore>.fromOpaque(context).takeUnretainedValue()
             Task { @MainActor in
-                store.refreshPower()
+                store.refreshBattery()
             }
         }, Unmanaged.passUnretained(self).toOpaque())
 
@@ -343,9 +343,14 @@ public final class MetricsStore {
         }
     }
 
-    /// Battery + network interface info + system info: every 30 seconds.
-    public func refreshPower() {
+    private func refreshBattery() {
         power = powerCollector.sample { smcTemperature.batteryTemperature() }
+        adaptTimerIntervals()
+    }
+
+    /// Sample hardware history and interface details on the regular polling interval.
+    public func refreshPower() {
+        refreshBattery()
         if let power { powerHistory.push(power.levelFraction) }
         cpuTemperature = smcTemperature.cpuTemperature()
         gpuTemperature = smcTemperature.gpuTemperature()
@@ -356,7 +361,6 @@ public final class MetricsStore {
         networkInfo = networkCollector.info()
         interfaces = networkCollector.interfaces()
         systemInfo = systemInfoCollector.sample()
-        adaptTimerIntervals()
     }
 
     private func pollAdvisory() {

@@ -21,6 +21,7 @@ jobs:
             echo "Tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${CARGO_VERSION}"
             exit 1
           fi
+          test -s "docs/releases/${GITHUB_REF_NAME}.md"
 
   build-macos:
     name: Build macOS (CLI arm64 + x86_64, Osprey.app)
@@ -64,15 +65,16 @@ jobs:
       - name: Checksums
         run: shasum -a 256 osprey-macos-*.tar.gz Osprey-macOS-arm64.zip > SHA256SUMS-macos.txt
 
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          overwrite_files: true
-          files: |
+          name: release-macos
+          path: |
             osprey-macos-arm64.tar.gz
             osprey-macos-x86_64.tar.gz
             Osprey-macOS-arm64.zip
             SHA256SUMS-macos.txt
-          fail_on_unmatched_files: true
+          if-no-files-found: error
+          overwrite: true
 
   build-linux:
     name: Build Linux (${{ matrix.arch }})
@@ -109,10 +111,46 @@ jobs:
           tar -czf "osprey-linux-${{ matrix.arch }}.tar.gz" -C pkg osprey
           sha256sum "osprey-linux-${{ matrix.arch }}.tar.gz" > "SHA256SUMS-linux-${{ matrix.arch }}.txt"
 
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          overwrite_files: true
-          files: |
+          name: release-linux-${{ matrix.arch }}
+          path: |
             osprey-linux-${{ matrix.arch }}.tar.gz
             SHA256SUMS-linux-${{ matrix.arch }}.txt
-          fail_on_unmatched_files: true
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish complete release
+    needs: [build-macos, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+      - name: Verify packages and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            sha256sum -c SHA256SUMS-macos.txt
+            sha256sum -c SHA256SUMS-linux-arm64.txt
+            sha256sum -c SHA256SUMS-linux-x86_64.txt
+          )
+          tag="$GITHUB_REF_NAME"
+          notes="docs/releases/$tag.md"
+          if existing=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$existing" != true ]]; then
+              echo "Release $tag is already published."
+              exit 1
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file "$notes"
+          fi
+          gh release upload "$tag" release-assets/* --clobber
+          gh release edit "$tag" --notes-file "$notes" --draft=false
