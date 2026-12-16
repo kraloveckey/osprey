@@ -18,6 +18,11 @@ public enum OverviewResource: String, CaseIterable {
     }
 }
 
+struct ThermalPanelHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
+}
+
 public struct ResourceOverview: View {
     let store: MetricsStore
     @State private var resource: OverviewResource
@@ -42,14 +47,14 @@ public struct ResourceOverview: View {
                     Button(action: onClose) { Image(systemName: "xmark.circle.fill").font(.title3) }
                         .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Close overview")
                 }
-            }.padding(.horizontal, 18).padding(.top, 14)
-            VStack(spacing: 3) {
+            }.padding(.horizontal, 18).padding(.top, 14).background(thermalHeightProbe)
+            VStack(spacing: 5) {
                 tabButton(.overview)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 4), spacing: 3) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
                     ForEach(OverviewResource.allCases.dropFirst(), id: \.self) { tab in tabButton(tab) }
                 }
-            }.padding(4).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                .padding(.horizontal, 18).padding(.vertical, 8)
+            }
+                .padding(.horizontal, 18).padding(.vertical, 8).background(thermalHeightProbe)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -64,7 +69,7 @@ public struct ResourceOverview: View {
                     case .network: network
                     case .disk: disk
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(thermalHeightProbe)
             }.id(resource)
             if let target = pending {
                 VStack(alignment: .leading, spacing: 7) {
@@ -89,29 +94,26 @@ public struct ResourceOverview: View {
         .onChange(of: resource) { _, _ in pending = nil; feedback = nil }
     }
 
+    @ViewBuilder private var thermalHeightProbe: some View {
+        if onClose != nil && resource == .thermals {
+            GeometryReader { geometry in
+                Color.clear.preference(key: ThermalPanelHeight.self, value: geometry.size.height)
+            }
+        }
+    }
+
     private func tabButton(_ tab: OverviewResource) -> some View {
         Button { resource = tab } label: {
             Text(tab.rawValue).font(.callout.weight(tab == resource ? .bold : .regular))
                 .frame(maxWidth: .infinity).padding(.vertical, 4)
-                .background(tab == resource ? tab.tint.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                .background(tab == resource ? tab.tint.opacity(0.22) : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tab == resource ? tab.tint.opacity(0.7) : Color.secondary.opacity(0.36)))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(tab == resource ? .isSelected : [])
     }
 
     private var thermals: some View {
-        OverviewCard("Thermal conditions") {
-            value("System thermal state", store.thermalState.displayName)
-            value("CPU temperature", temperature(store.cpuTemperature))
-            if store.cpuTemperatureHistory.values.count > 1 {
-                SparklineView(values: store.cpuTemperatureHistory.values, color: .pink)
-            }
-            value("GPU temperature", temperature(store.gpuTemperature))
-            if let battery = store.power { value("Battery temperature", temperature(battery.temperatureCelsius)) }
-        }
-    }
-
-    private func temperature(_ degrees: Double?) -> String {
-        degrees.map { String(format: "%.1f °C", $0) } ?? "Unavailable"
+        ThermalOverview(readings: store.thermalHistory, state: store.thermalState, hasBattery: store.power != nil)
     }
 
     @ViewBuilder private var cpu: some View {
@@ -385,7 +387,7 @@ private func value(_ label: String, _ number: String, dot: Color? = nil) -> some
     }
 }
 
-private struct OverviewCard<Content: View>: View {
+struct OverviewCard<Content: View>: View {
     let title: String
     let content: Content
     init(_ title: String, @ViewBuilder content: () -> Content) {

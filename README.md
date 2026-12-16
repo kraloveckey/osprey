@@ -70,7 +70,7 @@ Configurable thermal thresholds, SSD swap wear warnings, and real-time webhook d
 </p>
 
 ### 10. Menu Bar Extra & Quick Actions
-Left-click a menu bar reading for its resource overview. Right-click or Control-click any reading for settings and inspectors. The status icon also opens this menu. Under **Settings → Menu bar metrics**, enable **System overview** for a dashboard shortcut, or turn off **Status icon**. If all other buttons are unavailable, Osprey shows the status icon so you can reach settings. A green check means Optimal. A red triangle signals Warning or Critical.
+Left-click a menu bar reading for its resource overview. Right-click or Control-click any reading for settings and inspectors. The status icon also opens this menu. Under **Settings → Menu bar metrics**, enable **System overview** for a dashboard shortcut, or turn off **Status icon**. If all other buttons are unavailable, Osprey shows the status icon so you can reach settings. Select **Spacing** to choose Compact, Standard or Wide gaps between the fixed-width metric columns. Click preference controls to change several settings with the menu open. A green check means Optimal. A red triangle signals Warning or Critical.
 
 ### 11. In-App Software Update Service
 Zero-dependency GitHub release version checking with semantic comparison, release notes rendering, and direct installation:
@@ -86,7 +86,7 @@ Open **Resource Overview…** from the menu, click the grid in the widget title 
 - **Memory** shows the footprint of the largest accessible processes, memory pressure, swap and a breakdown of physical memory.
 - **Power** shows charge, health, cycles, reported adapter rating, voltage, signed battery current and power flow, and remaining, full and design charge capacity when available. **Processes** combines CPU and memory rankings. In either ranking, click the × beside a process and choose **Quit** or **Force Quit**. Osprey checks the process start time before sending the signal.
 - **GPU** shows device and engine utilization where the driver exposes counters. The client list ranks processes by open GPU connections. GPU utilization sampling runs while the panel is open. Its client list refreshes at most once per ten seconds. Connection counts and engine utilization are labeled separately.
-- **Thermals** shows the macOS thermal state, available CPU, GPU and battery temperatures, and recent CPU temperature samples. The temperature item in the menu bar opens this view directly.
+- **Thermals** shows the macOS thermal state, available CPU, GPU and battery temperatures. Each sensor has a time-stamped trend with its current reading and sampled minimum and maximum. A sensor without a reading is identified below the charts. The temperature item in the menu bar opens this view directly.
 - **Network and disk** show current rates, peaks, averages and bytes transferred during the monitoring session. Network details include interface addresses and traffic. Disk details include recent read and write graphs, capacity and available space on mounted local volumes.
 
 <p align="center">

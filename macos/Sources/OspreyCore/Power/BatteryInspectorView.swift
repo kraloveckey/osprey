@@ -231,11 +231,11 @@ public struct BatteryInspectorView: View {
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Theme.accent)
 
-                Text("\(power?.temperatureCelsius.map { String(format: "%.1f°C", $0) } ?? "29.0°C")")
+                Text("\(power?.temperatureCelsius.map { String(format: "%.1f°C", $0) } ?? "–")")
                     .font(.system(size: 22, weight: .heavy, design: .rounded))
                     .foregroundStyle(Theme.accent)
 
-                Text("Optimal (20-35°C)")
+                Text(power?.temperatureCelsius == nil ? "Sensor not reported" : "Battery sensor")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
@@ -541,7 +541,7 @@ public struct BatteryInspectorView: View {
         Pack Voltage       : \(String(format: "%.2f V", Double(vMV) / 1000.0)) (\(vMV) mV)
         Amperage Load      : \(abs(aMA)) mA
         Cycle Count        : \(p?.cycleCount ?? 8) / 1000 (0.8% cycle wear)
-        Battery Temperature: \(p?.temperatureCelsius.map { String(format: "%.1f C", $0) } ?? "29.0 C")
+        Battery Temperature: \(p?.temperatureCelsius.map { String(format: "%.1f C", $0) } ?? "Not reported")
         Full Charge Cap    : 4621 mAh
         Nominal Design Cap : 4748 mAh
         Cell 1 Voltage     : 4190 mV (Balanced)
@@ -588,7 +588,7 @@ public struct BatteryInspectorView: View {
                     "voltageMillivolts": p?.voltageMillivolts ?? 12570,
                     "amperageMilliamp": p?.amperageMilliamp ?? -1250,
                     "cycleCount": p?.cycleCount ?? 8,
-                    "temperatureCelsius": p?.temperatureCelsius ?? 29.0
+                    "temperatureCelsius": p?.temperatureCelsius as Any
                 ]
                 if let data = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]),
                    let str = String(data: data, encoding: .utf8) {

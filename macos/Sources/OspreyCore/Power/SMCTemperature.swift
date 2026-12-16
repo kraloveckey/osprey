@@ -37,13 +37,23 @@ public final class SMCTemperature {
         temperature(family: "Tg")
     }
 
+    func batteryTemperature() -> Double? {
+        guard connection != 0 else { return nil }
+        for name in ["TB0T", "TB1T"] {
+            if let reading = readTemperatureKey(Self.fourCC(name), allowFixedPoint: true), reading > 0, reading < 100 {
+                return Double(reading)
+            }
+        }
+        return nil
+    }
+
     private func temperature(family: String) -> Double? {
         guard connection != 0 else { return nil }
         if sensorKeys == nil { sensorKeys = discoverKeys() }
         guard let keys = sensorKeys?[family] else { return nil }
 
         let values = keys.compactMap { key -> Float? in
-            guard let value = readFloat(key), value > 0, value < 130 else { return nil }
+            guard let value = readTemperatureKey(key), value > 0, value < 130 else { return nil }
             return value
         }
         return Self.aggregate(values)
@@ -77,7 +87,7 @@ public final class SMCTemperature {
             let name = Self.fourCCString(key)
             let family = String(name.prefix(2))
             guard family == "Tp" || family == "Tg" else { continue }
-            if let value = readFloat(key), value > 0, value < 130 {
+            if let value = readTemperatureKey(key), value > 0, value < 130 {
                 result[family, default: []].append(key)
             }
         }
@@ -115,20 +125,21 @@ public final class SMCTemperature {
         return output.key
     }
 
-    /// Reads a key whose type is `flt ` (little-endian Float32); nil otherwise.
-    private func readFloat(_ key: UInt32) -> Float? {
+    private func readTemperatureKey(_ key: UInt32, allowFixedPoint: Bool = false) -> Float? {
         var input = SMCParamStruct()
         var info = SMCParamStruct()
         input.key = key
         input.data8 = CMD_READ_KEYINFO
         guard call(&input, &info) == kIOReturnSuccess else { return nil }
-        guard info.keyInfo.dataType == Self.fourCC("flt "), info.keyInfo.dataSize == 4 else { return nil }
+        let fixed = allowFixedPoint && info.keyInfo.dataType == Self.fourCC("sp78") && info.keyInfo.dataSize == 2
+        guard fixed || (info.keyInfo.dataType == Self.fourCC("flt ") && info.keyInfo.dataSize == 4) else { return nil }
         input.keyInfo = info.keyInfo
         input.data8 = CMD_READ_BYTES
         var output = SMCParamStruct()
         guard call(&input, &output) == kIOReturnSuccess else { return nil }
         let b = output.bytes
-        return [b.0, b.1, b.2, b.3].withUnsafeBytes { $0.load(as: Float.self) }
+        if fixed { return Float(Int16(bitPattern: UInt16(b.0) << 8 | UInt16(b.1))) / 256 }
+        return Float(bitPattern: UInt32(b.0) | UInt32(b.1) << 8 | UInt32(b.2) << 16 | UInt32(b.3) << 24)
     }
 
     // MARK: - FourCC helpers

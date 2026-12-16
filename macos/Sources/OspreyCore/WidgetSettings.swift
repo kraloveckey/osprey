@@ -123,6 +123,7 @@ public enum WidgetSettings {
     /// Live metrics shown as text in the menu bar. All on by default so the menu
     /// bar shows a full readout out of the box; a metric with no data (e.g.
     /// battery temperature on a desktop Mac) is simply omitted from the text.
+    public static let menuBarSpacingKey = "menuBarMetricSpacing"
     public static let menuBarShowOverviewKey = "menuBarShowOverview"
     public static let menuBarShowStatusKey = "menuBarShowStatus"
     public static let menuBarShowCPUKey     = "menuBarShowCPU"

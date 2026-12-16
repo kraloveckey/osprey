@@ -16,7 +16,7 @@ public final class MetricsStore {
         return controller
     }
     private(set) var thermalState = ProcessInfo.processInfo.thermalState
-    private(set) var cpuTemperatureHistory = History()
+    private(set) var thermalHistory: [ThermalReading] = []
     public private(set) var cpu: CPUSnapshot?
     public private(set) var memory: MemorySnapshot?
     public private(set) var diskUsage: DiskUsageSnapshot?
@@ -345,11 +345,12 @@ public final class MetricsStore {
 
     /// Battery + network interface info + system info: every 30 seconds.
     public func refreshPower() {
-        power = powerCollector.sample()
+        power = powerCollector.sample { smcTemperature.batteryTemperature() }
         if let power { powerHistory.push(power.levelFraction) }
         cpuTemperature = smcTemperature.cpuTemperature()
         gpuTemperature = smcTemperature.gpuTemperature()
-        if let cpuTemperature { cpuTemperatureHistory.push(cpuTemperature) }
+        thermalHistory.append(ThermalReading(time: Date(), cpu: cpuTemperature, gpu: gpuTemperature, battery: power?.temperatureCelsius))
+        if thermalHistory.count > 30 { thermalHistory.removeFirst() }
         thermalState = ProcessInfo.processInfo.thermalState
         stressSession?.recordTemperature(cpuTemperature)
         networkInfo = networkCollector.info()

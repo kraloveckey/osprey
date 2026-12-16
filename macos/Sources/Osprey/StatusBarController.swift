@@ -26,6 +26,7 @@ final class StatusBarController: NSObject {
     @ObservationIgnored private var items: [MenuBarMetricKind: NSStatusItem] = [:]
     @ObservationIgnored private var displayed: [MenuBarMetricKind: MenuBarMetric] = [:]
     @ObservationIgnored private var lastLevel: String?
+    private var metricSpacing = 10
     private var enabled: [MenuBarMetricKind] = []
     var availableUpdate: String?
     private var purging = false
@@ -52,6 +53,7 @@ final class StatusBarController: NSObject {
     }
 
     func settingsChanged() {
+        metricSpacing = min(24, max(4, defaults.object(forKey: WidgetSettings.menuBarSpacingKey) as? Int ?? 10))
         let choices: [(MenuBarMetricKind, String, Bool)] = [
             (.cpu, WidgetSettings.menuBarShowCPUKey, WidgetSettings.defaultMenuBarShowCPU),
             (.memory, WidgetSettings.menuBarShowMemoryKey, WidgetSettings.defaultMenuBarShowMemory),
@@ -94,7 +96,7 @@ final class StatusBarController: NSObject {
                     displayed[kind] = nil
                     continue
                 }
-                guard displayed[kind] != metric else { continue }
+
                 let item: NSStatusItem
                 if let existing = items[kind] {
                     item = existing
@@ -103,9 +105,13 @@ final class StatusBarController: NSObject {
                     configure(item, name: kind.overview.rawValue + " overview")
                     items[kind] = item
                 }
+                let columnWidth: CGFloat = metric.stacked ? 46 : 30
+                let length = columnWidth + CGFloat(metricSpacing)
+                if item.length != length { item.length = length }
+                guard displayed[kind] != metric else { continue }
                 displayed[kind] = metric
                 item.button?.setAccessibilityValue(metric.stacked ? metric.label + ", " + metric.value : metric.value)
-                item.button?.image = Self.metricImage(metric)
+                item.button?.image = Self.metricImage(metric, width: columnWidth)
             }
             // Always leave a route to the settings when the last live metric disappears.
             let visible = wantsStatus || (!wantsDashboard && items.isEmpty)
@@ -139,18 +145,25 @@ final class StatusBarController: NSObject {
         return icon
     }
 
-    private static func metricImage(_ metric: MenuBarMetric) -> NSImage {
+    private static func metricImage(_ metric: MenuBarMetric, width: CGFloat) -> NSImage {
         func line(_ text: String, size: CGFloat) -> NSAttributedString {
             NSAttributedString(string: text, attributes: [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .semibold),
                                                           .foregroundColor: NSColor.black])
         }
         let top = line(metric.label, size: metric.stacked ? 9 : 8)
         let bottom = line(metric.value, size: metric.stacked ? 9 : 11)
-        let width = ceil(max(top.size().width, bottom.size().width))
+
         let height = min(22, NSStatusBar.system.thickness)
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
-            top.draw(at: NSPoint(x: (width - top.size().width) / 2, y: height - top.size().height + 1))
-            bottom.draw(at: NSPoint(x: (width - bottom.size().width) / 2, y: -1))
+            for (line, y) in [(top, height - top.size().height + 1), (bottom, -1)] {
+                NSGraphicsContext.saveGraphicsState()
+                let scale = min(1, width / max(line.size().width, 1))
+                let transform = NSAffineTransform()
+                transform.scaleX(by: scale, yBy: 1)
+                transform.concat()
+                line.draw(at: NSPoint(x: (width / scale - line.size().width) / 2, y: y))
+                NSGraphicsContext.restoreGraphicsState()
+            }
             return true
         }
         image.isTemplate = true
@@ -167,7 +180,9 @@ final class StatusBarController: NSObject {
         } else {
             OverviewPopover.shared.close()
             let menu = optionsMenu()
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY - 3), in: sender)
+            guard let window = sender.window else { return }
+            let rect = window.convertToScreen(sender.convert(sender.bounds, to: nil))
+            menu.popUp(positioning: nil, at: NSPoint(x: rect.minX, y: rect.minY - 3), in: nil)
         }
     }
 
@@ -182,8 +197,12 @@ final class StatusBarController: NSObject {
         func action(_ title: String, symbol: String? = nil, _ run: @escaping () -> Void) {
             let item = ActionItem(title, action: run)
             if let symbol {
-                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
                     .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
+                // Newer AppKit versions may suppress menu images by default, including for apps built with older SDKs.
+                if item.responds(to: NSSelectorFromString("setPreferredImageVisibility:")) {
+                    item.setValue(1, forKey: "preferredImageVisibility")
+                }
             }
             menu.addItem(item)
         }
@@ -209,7 +228,7 @@ final class StatusBarController: NSObject {
             } else { parts.append("Discharging") }
             if let health = power.healthFraction { parts.append(Fmt.percent(health) + " health") }
             if let temp = power.temperatureCelsius { parts.append(String(format: "%.0f °C", temp)) }
-            action("Battery: " + parts.joined(separator: " · "), symbol: "battery.100") { self.open("battery-inspector") }
+            action("Battery: " + parts.joined(separator: " · "), symbol: "battery.100percent") { self.open("battery-inspector") }
         }
         let drives = store.smart.map { $0.drives.isEmpty ? [$0.primaryDrive].compactMap { $0 } : $0.drives } ?? []
         for drive in drives.sorted(by: { $0.model < $1.model }) {
@@ -220,20 +239,18 @@ final class StatusBarController: NSObject {
         }
         menu.addItem(.separator())
         toggle(menu, "Lock position", WidgetSettings.positionLockedKey, false)
-        let visible = WidgetSettings.isVisible(in: defaults)
-        let pinned = visible && flag(WidgetSettings.alwaysOnTopKey, false)
-        let pin = ActionItem("Pin on top of other windows") {
-            self.defaults.set(!pinned, forKey: WidgetSettings.alwaysOnTopKey)
-            if !pinned { self.defaults.set(true, forKey: WidgetSettings.widgetVisibleKey) }
-        }
-        pin.state = pinned ? .on : .off
-        menu.addItem(pin)
-        let show = ActionItem("Show on desktop") {
-            self.defaults.set(!visible, forKey: WidgetSettings.widgetVisibleKey)
-            if visible { self.defaults.set(false, forKey: WidgetSettings.alwaysOnTopKey) }
-        }
-        show.state = visible ? .on : .off
-        menu.addItem(show)
+        let isVisible = { WidgetSettings.isVisible(in: self.defaults) }
+        let isPinned = { isVisible() && self.flag(WidgetSettings.alwaysOnTopKey, false) }
+        menu.addItem(MenuPreferenceItem("Pin on top of other windows", selected: isPinned) {
+            let newValue = !isPinned()
+            self.defaults.set(newValue, forKey: WidgetSettings.alwaysOnTopKey)
+            if newValue { self.defaults.set(true, forKey: WidgetSettings.widgetVisibleKey) }
+        })
+        menu.addItem(MenuPreferenceItem("Show on desktop", selected: isVisible) {
+            let newValue = !isVisible()
+            self.defaults.set(newValue, forKey: WidgetSettings.widgetVisibleKey)
+            if !newValue { self.defaults.set(false, forKey: WidgetSettings.alwaysOnTopKey) }
+        })
         menu.addItem(.separator())
         for (title, id) in [("Battery & Power Inspector", "battery-inspector"), ("Network & Wi-Fi Inspector", "network-inspector"),
                             ("Process Activity & Task Manager", "process-inspector"), ("Resource Overview", "resource-overview"),
@@ -282,23 +299,22 @@ final class StatusBarController: NSObject {
     }
 
     private func toggle(_ menu: NSMenu, _ title: String, _ key: String, _ fallback: Bool) {
-        let value = flag(key, fallback)
-        let item = ActionItem(title) { self.defaults.set(!value, forKey: key) }
-        item.state = value ? .on : .off
-        menu.addItem(item)
+        menu.addItem(MenuPreferenceItem(title, selected: { self.flag(key, fallback) }) {
+            self.defaults.set(!self.flag(key, fallback), forKey: key)
+        })
     }
 
     private func choices<T: Equatable>(_ menu: NSMenu, _ title: String, _ key: String, _ fallback: T,
                                        _ choices: [(String, T)], changed: ((T, T) -> Void)? = nil) {
         let sub = submenu(menu, title)
-        let old = defaults.object(forKey: key) as? T ?? fallback
+        let current = { self.defaults.object(forKey: key) as? T ?? fallback }
         for (label, value) in choices {
-            let item = ActionItem(label) {
+            sub.addItem(MenuPreferenceItem(label, exclusive: true, selected: { current() == value }) {
+                let old = current()
+                guard old != value else { return }
                 self.defaults.set(value, forKey: key)
                 changed?(old, value)
-            }
-            item.state = value == old ? .on : .off
-            sub.addItem(item)
+            })
         }
     }
 
@@ -309,14 +325,12 @@ final class StatusBarController: NSObject {
         toggle(menu, "Check for updates automatically", W.autoCheckUpdatesKey, W.defaultAutoCheckUpdates)
         choices(menu, "Font size", W.fontSizeKey, W.defaultFontSize, [("Small", 11), ("Medium", 12), ("Large", 14), ("Extra Large", 16)])
         choices(menu, "Font style", W.fontStyleKey, W.defaultFontStyle.rawValue, [("Monospaced", "monospaced"), ("System", "system")])
-        let login = SMAppService.mainApp.status == .enabled
-        let launch = ActionItem("Launch at login") {
+        let loginEnabled = { SMAppService.mainApp.status == .enabled }
+        menu.addItem(MenuPreferenceItem("Launch at login", selected: loginEnabled) {
             do {
-                if login { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+                if loginEnabled() { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
             } catch { NSAlert(error: error).runModal() }
-        }
-        launch.state = login ? .on : .off
-        menu.addItem(launch)
+        })
         let metrics = submenu(menu, "Menu bar metrics")
         toggle(metrics, "CPU", W.menuBarShowCPUKey, W.defaultMenuBarShowCPU)
         toggle(metrics, "CPU temperature", W.menuBarShowTempKey, W.defaultMenuBarShowTemp)
@@ -325,6 +339,7 @@ final class StatusBarController: NSObject {
         toggle(metrics, "Network", W.menuBarShowNetworkKey, W.defaultMenuBarShowNetwork)
         toggle(metrics, "Status icon", W.menuBarShowStatusKey, true)
         toggle(metrics, "System overview", W.menuBarShowOverviewKey, false)
+        choices(metrics, "Spacing", W.menuBarSpacingKey, 10, [("Compact", 4), ("Standard", 10), ("Wide", 20)])
         choices(menu, "Opacity", W.backgroundOpacityKey, W.defaultOpacity, [("100%", 1), ("92%", 0.92), ("85%", 0.85), ("70%", 0.7)])
         choices(menu, "Refresh rate", W.refreshIntervalKey, W.defaultRefreshInterval, [("1 s", 1), ("2 s", 2), ("5 s", 5)])
         func width(_ fallback: Double) -> Double { defaults.object(forKey: W.widgetWidthKey) as? Double ?? fallback }

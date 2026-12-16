@@ -24,9 +24,20 @@ import SwiftUI
         let placement = Self.placement(anchor: window.convertToScreen(view.convert(rect, to: nil)),
                                        screen: screen.visibleFrame, preferred: edge)
         let size = placement.size
-        panel.contentViewController = NSHostingController(rootView:
+        let controller = NSHostingController(rootView:
             ResourceOverview(store: store, initial: resource, onClose: { [weak self] in self?.close() })
-                .frame(width: size.width, height: size.height))
+                .frame(width: size.width)
+                .onPreferenceChange(ThermalPanelHeight.self) { [weak self, weak view] height in
+                    DispatchQueue.main.async {
+                        guard let self, let view, self.anchor === view, self.panel.isShown else { return }
+                        let target = height > 0 ? min(size.height, ceil(height) + 2) : size.height
+                        if abs(self.panel.contentSize.height - target) > 0.5 {
+                            self.panel.contentSize = CGSize(width: size.width, height: target)
+                        }
+                    }
+                })
+        controller.sizingOptions = []
+        panel.contentViewController = controller
         panel.contentSize = size
         panel.show(relativeTo: rect, of: view, preferredEdge: placement.edge)
         panel.contentViewController?.view.window?.level = .popUpMenu

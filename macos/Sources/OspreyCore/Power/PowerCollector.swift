@@ -8,7 +8,7 @@ public struct PowerCollector {
     public init() {}
 
     /// nil - if no battery power source is present (desktop Mac).
-    public func sample() -> PowerSnapshot? {
+    public func sample(batteryTemperatureFallback: () -> Double? = { nil }) -> PowerSnapshot? {
         guard
             let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
             let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]
@@ -95,8 +95,11 @@ public struct PowerCollector {
         if let rawMax, let designCapacity {
             health = BatteryMath.health(rawMaxCapacity: rawMax, designCapacity: designCapacity)
         }
-        let temperature = (battery?["Temperature"] as? Int)
-            .map(BatteryMath.celsius(fromRawTemperature:))
+        let rawTemperature = (battery?["Temperature"] as? NSNumber)?.intValue
+        let temperature = rawTemperature.flatMap { raw -> Double? in
+            let degrees = BatteryMath.celsius(fromRawTemperature: raw)
+            return raw != 0 && (-20...100).contains(degrees) ? degrees : nil
+        } ?? batteryTemperatureFallback()
 
         // Adapter & Cable inspection
         var adapterInfo: AdapterInfo? = nil

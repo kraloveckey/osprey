@@ -22,7 +22,7 @@ struct OverviewDashboard: View {
             card(.processes, store.topProcesses.first.map { Fmt.percent($0.cpuFraction) }, history: [],
                  subtitle: store.topProcesses.first?.name)
             card(.thermals, store.cpuTemperature.map { String(format: "%.1f °C", $0) } ?? store.thermalState.displayName,
-                 history: store.cpuTemperatureHistory.values,
+                 history: store.thermalHistory.compactMap(\.cpu),
                  subtitle: store.cpuTemperature == nil ? "System thermal state" : store.thermalState.displayName)
         }.task {
             while !Task.isCancelled {

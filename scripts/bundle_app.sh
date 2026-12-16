@@ -11,7 +11,8 @@ MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 
 echo "==> Building Rust CLI..."
-cargo build --release
+CLI_BUILD_DIR="${CARGO_TARGET_DIR:-target}"
+cargo build --release --bin osprey --target-dir "$CLI_BUILD_DIR"
 
 echo "==> Building Native Swift macOS App..."
 SWIFT_BUILD_DIR="${TMPDIR:-/tmp}/osprey-macos-build"
@@ -31,12 +32,8 @@ else
     exit 1
 fi
 
-# Also include CLI tool inside bundle
-if [ -f "target/aarch64-apple-darwin/release/osprey" ]; then
-    cp target/aarch64-apple-darwin/release/osprey "$MACOS/osprey-cli"
-elif [ -f "target/release/osprey" ]; then
-    cp target/release/osprey "$MACOS/osprey-cli"
-fi
+# Package the CLI produced by this build.
+cp "$CLI_BUILD_DIR/release/osprey" "$MACOS/osprey-cli"
 
 # Copy AppIcon.icns
 if [ -f "assets/AppIcon.icns" ]; then
@@ -62,7 +59,7 @@ cat <<EOF > "$CONTENTS/Info.plist"
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
