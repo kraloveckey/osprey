@@ -1,51 +1,21 @@
 import AppKit
 
-/// A control embedded in a menu receives clicks without ending AppKit's menu tracking.
+/// A button embedded in a menu receives clicks without ending menu tracking.
 @MainActor
 final class MenuPreferenceItem: NSMenuItem {
-    private static let markSize = NSSize(width: 14, height: 14)
-    private static let blank = NSImage(size: markSize)
-    private static let check: NSImage = {
-        let mark = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-        let image = NSImage(size: markSize, flipped: false) { bounds in
-            if let mark {
-                mark.draw(at: NSPoint(x: (bounds.width - mark.size.width) / 2,
-                                      y: (bounds.height - mark.size.height) / 2),
-                          from: .zero, operation: .sourceOver, fraction: 1)
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }()
-    private let button: NSButton
+    private let button: PreferenceButton
     private let selected: () -> Bool
     private let update: () -> Void
 
     init(_ title: String, exclusive: Bool = false, selected: @escaping () -> Bool, update: @escaping () -> Void) {
         self.selected = selected
         self.update = update
-        button = NSButton(title: title, target: nil, action: nil)
+        button = PreferenceButton(title: title, target: nil, action: nil)
         super.init(title: title, action: nil, keyEquivalent: "")
-        button.isBordered = false
-        button.setButtonType(.momentaryPushIn)
-        button.imagePosition = .imageLeft
-        button.image = Self.blank
-        button.setAccessibilityRole(exclusive ? .radioButton : .checkBox)
-        button.setAccessibilityLabel(title)
-        button.font = .menuFont(ofSize: 0)
-        button.alignment = .left
-        button.sizeToFit()
-        let inset: CGFloat = 12
-        let height = max(26, button.frame.height + 4)
-        let row = NSView(frame: NSRect(x: 0, y: 0, width: button.frame.width + 2 * inset, height: height))
-        button.frame = row.bounds.insetBy(dx: inset, dy: 1)
-        button.autoresizingMask = [.width]
+        button.configure(exclusive: exclusive)
         button.target = self
         button.action = #selector(choose)
-        row.addSubview(button)
-        view = row
+        view = button
         target = self
         action = #selector(choose)
         refresh()
@@ -54,13 +24,61 @@ final class MenuPreferenceItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
     private func refresh() {
-        state = selected() ? .on : .off
-        button.image = state == .on ? Self.check : Self.blank
-        button.setAccessibilityValue(state == .on ? 1 : 0)
+        // Native menu item state would add a second, variable-width leading column.
+        button.isChecked = selected()
     }
 
     @objc private func choose() {
         update()
         for case let item as MenuPreferenceItem in menu?.items ?? [] { item.refresh() }
+    }
+}
+
+@MainActor
+private final class PreferenceButton: NSButton {
+    private let leadingInset: CGFloat = 26
+    private let trailingInset: CGFloat = 14
+    private let markWidth: CGFloat = 16
+    private let labelFont = NSFont.menuFont(ofSize: 0)
+
+    var isChecked = false {
+        didSet {
+            setAccessibilityValue(isChecked ? 1 : 0)
+            needsDisplay = true
+        }
+    }
+
+    func configure(exclusive: Bool) {
+        isBordered = false
+        setButtonType(.momentaryPushIn)
+        setAccessibilityRole(exclusive ? .radioButton : .checkBox)
+        setAccessibilityLabel(title)
+        let size = (title as NSString).size(withAttributes: [.font: labelFont])
+        setFrameSize(NSSize(width: leadingInset + ceil(size.width) + 10 + markWidth + trailingInset,
+                            height: max(26, ceil(size.height) + 6)))
+        autoresizingMask = [.width]
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let highlighted = isHighlighted || enclosingMenuItem?.isHighlighted == true
+        if highlighted {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 5, yRadius: 5).fill()
+        }
+        let textColor = highlighted ? NSColor.selectedMenuItemTextColor : .labelColor
+        let attributes: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: textColor]
+        let label = title as NSString
+        let y = floor(bounds.midY - label.size(withAttributes: attributes).height / 2)
+        label.draw(at: NSPoint(x: leadingInset, y: y), withAttributes: attributes)
+        if isChecked {
+            let mark = "✓" as NSString
+            let style: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                .foregroundColor: highlighted ? NSColor.selectedMenuItemTextColor : .controlAccentColor
+            ]
+            let size = mark.size(withAttributes: style)
+            mark.draw(at: NSPoint(x: bounds.maxX - trailingInset - (markWidth + size.width) / 2,
+                                  y: floor(bounds.midY - size.height / 2)), withAttributes: style)
+        }
     }
 }
