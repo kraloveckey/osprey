@@ -54,29 +54,38 @@ public final class NetworkCollector {
             let global = state("State:/Network/Global/" + family)
             guard let name = global["PrimaryInterface"] as? String else { continue }
             let service = (global["PrimaryService"] as? String).map { state("State:/Network/Service/\($0)/\(family)") } ?? [:]
-            let wifi = interfaces.first { $0.symbol == "wifi" && $0.id == name }
+            let wifi = Self.wifiInterface(for: name, in: interfaces)
             let radio = wifi.flatMap { CWWiFiClient.shared().interface(withName: $0.id) }
-            let rate = radio?.transmitRate()
+            let linkQuality = wifi.flatMap { state("State:/Network/Interface/\($0.id)/LinkQuality")["LinkQuality"] as? Int }
+            let rate = wifi?.id == name ? radio?.transmitRate() : nil
             return Self.routeInfo(name: name, ipv4: family == "IPv4", global: global, service: service,
-                                  interfaces: interfaces, wifiName: radio?.ssid(), wifiRate: rate.flatMap { $0 > 0 ? Int($0) : nil })
+                                  interfaces: interfaces, wifiName: radio?.ssid(), wifiRate: rate.flatMap { $0 > 0 ? Int($0) : nil },
+                                  wifiRSSI: radio?.rssiValue(), wifiLinkQuality: linkQuality)
         }
         return nil
     }
 
+    private static func wifiInterface(for route: String, in interfaces: [InterfaceDetails]) -> InterfaceDetails? {
+        interfaces.first { $0.id == route && $0.active && $0.symbol == "wifi" }
+            ?? interfaces.first { $0.active && $0.symbol == "wifi" && !$0.addresses.isEmpty }
+    }
+
     static func routeInfo(name: String, ipv4: Bool, global: [String: Any], service: [String: Any],
-                          interfaces: [InterfaceDetails], wifiName: String? = nil, wifiRate: Int? = nil) -> NetworkInfo {
+                          interfaces: [InterfaceDetails], wifiName: String? = nil, wifiRate: Int? = nil,
+                          wifiRSSI: Int? = nil, wifiLinkQuality: Int? = nil) -> NetworkInfo {
         let device = interfaces.first { $0.id == name }
         let config = service["InterfaceName"] as? String == name ? service : [:]
         let addresses = config["Addresses"] as? [String] ?? []
         let address = addresses.first ?? device?.addresses.first { ipv4 ? !$0.contains(":") : $0.contains(":") }
-        let wifi = interfaces.first { $0.active && $0.symbol == "wifi" && $0.id != name && !$0.addresses.isEmpty }
+        let wifi = wifiInterface(for: name, in: interfaces).flatMap { $0.id != name ? $0 : nil }
         let wifiIP = wifi?.addresses.first { !$0.contains(":") } ?? wifi?.addresses.first
         let label = device?.symbol == "wifi" ? "Wi-Fi" : device?.displayName
         return NetworkInfo(interfaceName: name, localIP: address,
                            interfaceLabel: label.flatMap { $0 == name ? nil : "\($0) · \(name)" },
                            router: global["Router"] as? String ?? config["Router"] as? String,
                            subnetMask: (config["SubnetMasks"] as? [String])?.first,
-                           wifiIP: wifiIP, wifiName: wifiName, wifiRate: wifiRate)
+                           wifiIP: wifiIP, wifiName: wifiName, wifiRate: wifiRate,
+                           macAddress: device?.macAddress, wifiRSSI: wifiRSSI, wifiLinkQuality: wifiLinkQuality)
     }
 }
 
@@ -86,6 +95,7 @@ struct InterfaceDetails: Identifiable {
     var addresses: [String] = []
     var displayName: String?
     var symbol = "network"
+    var macAddress: String?
 }
 
 extension NetworkCollector {
@@ -130,6 +140,19 @@ extension NetworkCollector {
         }
     }
 
+    // sockaddr_dl stores the current link address immediately after the interface name.
+    static func macAddress(from bytes: UnsafeRawBufferPointer) -> String? {
+        guard let data = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data), bytes.count >= data else { return nil }
+        var header = sockaddr_dl()
+        withUnsafeMutableBytes(of: &header) { $0.copyMemory(from: UnsafeRawBufferPointer(rebasing: bytes.prefix(data))) }
+        guard header.sdl_family == UInt8(AF_LINK), header.sdl_alen == 6 else { return nil }
+        let start = data + Int(header.sdl_nlen)
+        guard start + 6 <= bytes.count else { return nil }
+        let address = bytes[start..<start + 6]
+        guard address.contains(where: { $0 != 0 }), !address.elementsEqual([2, 0, 0, 0, 0, 0]) else { return nil }
+        return address.map { String(format: "%02x", $0) }.joined(separator: ":")
+    }
+
     func interfaces() -> [InterfaceDetails] {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let head else { return [] }
@@ -142,6 +165,10 @@ extension NetworkCollector {
             let name = String(cString: item.ifa_name)
             let up = item.ifa_flags & UInt32(IFF_UP | IFF_RUNNING) == UInt32(IFF_UP | IFF_RUNNING)
             if rows[name] == nil { rows[name] = InterfaceDetails(id: name, active: up) }
+            if addr.pointee.sa_family == UInt8(AF_LINK) {
+                rows[name]?.macAddress = Self.macAddress(from: UnsafeRawBufferPointer(start: addr, count: Int(addr.pointee.sa_len)))
+                continue
+            }
             guard [AF_INET, AF_INET6].contains(Int32(addr.pointee.sa_family)) else { continue }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {

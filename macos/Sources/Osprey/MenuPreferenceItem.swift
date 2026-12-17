@@ -36,7 +36,7 @@ final class MenuPreferenceItem: NSMenuItem {
 
 @MainActor
 private final class PreferenceButton: NSButton {
-    private let leadingInset: CGFloat = 26
+    private let leadingInset: CGFloat = 16
     private let trailingInset: CGFloat = 14
     private let markWidth: CGFloat = 16
     private let labelFont = NSFont.menuFont(ofSize: 0)

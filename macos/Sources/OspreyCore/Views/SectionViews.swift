@@ -349,6 +349,23 @@ public struct NetworkSectionView: View, Equatable {
                     TextRow(label: "Route", value: info.interfaceLabel + rate)
                     TextRow(label: "Local IP", value: NetworkInfo.addressText(info.localIP, masked: masked))
                     TextRow(label: "Router", value: NetworkInfo.addressText(info.router, masked: masked))
+                    let address = NetworkInfo.addressText(info.macAddress, masked: masked)
+                    if let signal = info.wifiReading {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12 * sz) {
+                                TextRow(label: signal.label, value: signal.value)
+                                Text("MAC · " + address).foregroundStyle(Theme.text)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 3 * sz) {
+                                TextRow(label: signal.label, value: signal.value)
+                                TextRow(label: "MAC", value: address)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        TextRow(label: "MAC", value: address)
+                    }
                     if let ssid = info.wifiName, !ssid.isEmpty, !masked {
                         TextRow(label: "Wi-Fi", value: ssid)
                     }

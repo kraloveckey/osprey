@@ -159,7 +159,7 @@ Open **Stress Tests…** from the menu bar. Click **Run** beside a CPU group or 
   - Available CPU, GPU, battery and primary drive temperature readings.
   - Fan count and actual RPM on Macs that expose SMC fan keys.
 - **Network I/O & Active Sockets Inspector**:
-  - The desktop widget shows the primary route, local IP, router and a separate Wi-Fi IP when another interface carries the default route. Rates and session totals cover all monitored interfaces. Settings > Hide widget IP addresses masks the addresses and Wi-Fi name.
+  - The desktop widget shows the primary route, local IP, router and a separate Wi-Fi IP when another interface carries the default route. Rates and session totals cover all monitored interfaces. The widget also shows the current route interface’s MAC address and Wi-Fi signal strength in dBm when available. If the radio omits RSSI, the widget uses the Wi-Fi driver’s link quality rating when reported. Settings > Hide widget network identifiers masks IP and MAC addresses and hides the Wi-Fi name.
   - Active network connections and listening sockets monitor with search, state filters, and 1-click process termination.
 - **Usage History & Telemetry Export**:
   - Retrospective 1h/6h/24h usage scrubber for CPU, memory, and top processes.
@@ -252,25 +252,21 @@ osprey scan
 
 ### Option 2: Homebrew (macOS, CLI also on Linux)
 
-Install the native macOS desktop app and CLI directly via Homebrew (no extra tap repositories required):
+Use the Osprey repository as a Homebrew tap:
 
 ```bash
-# Install native macOS app bundle (.app in /Applications) and CLI in PATH:
-brew install --cask https://raw.githubusercontent.com/kraloveckey/osprey/main/Casks/osprey.rb
+brew tap kraloveckey/osprey https://github.com/kraloveckey/osprey.git
 
-# Or install standalone terminal CLI tool:
-brew install https://raw.githubusercontent.com/kraloveckey/osprey/main/Formula/osprey.rb
+# Desktop app and bundled CLI on Apple Silicon
+brew install --cask kraloveckey/osprey/osprey
+
+# Standalone CLI on macOS or Linux
+brew install --formula kraloveckey/osprey/osprey
 ```
 
-### Option 3: Local Homebrew Install (From Cloned Repository)
+The release includes `osprey-homebrew.tar.gz` with the formula and cask pinned to that version and its package checksums.
 
-If you have cloned the repository locally, you can install directly from the local Cask file:
-
-```bash
-brew install --cask ./Casks/osprey.rb
-```
-
-### Option 4: Build from Source
+### Option 3: Build from Source
 
 #### Prerequisites
 - macOS 14+ (Apple Silicon or Intel) or Linux (x86_64 / aarch64)

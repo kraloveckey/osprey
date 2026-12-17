@@ -99,11 +99,14 @@ final class OverviewTests: XCTestCase {
     }
 
     func testWidgetUsesPrimaryServiceAddressAndKeepsSeparateWiFiAddress() {
-        let wifi = InterfaceDetails(id: "en3", active: true, addresses: ["192.0.2.30", "192.0.2.31"], symbol: "wifi")
+        let wifi = InterfaceDetails(id: "en3", active: true, addresses: ["192.0.2.30", "192.0.2.31"], symbol: "wifi", macAddress: "d6:d2:18:aa:bb:cc")
         let vpn = InterfaceDetails(id: "utun2", active: true, addresses: ["2001:db8::1", "198.51.100.7"])
         let service: [String: Any] = ["InterfaceName": "en3", "Addresses": ["192.0.2.31"], "SubnetMasks": ["255.255.255.0"]]
         let route = NetworkCollector.routeInfo(name: "en3", ipv4: true, global: ["Router": "192.0.2.1"],
-                                               service: service, interfaces: [wifi, vpn])
+                                               service: service, interfaces: [wifi, vpn], wifiRSSI: -65)
+        XCTAssertEqual(route.wifiRSSI.map(NetworkInfo.signalQuality), "Good")
+        XCTAssertEqual(route.macAddress, "d6:d2:18:aa:bb:cc")
+        XCTAssertEqual(NetworkInfo.addressText(route.macAddress, masked: true), "Hidden")
         XCTAssertEqual(route.interfaceLabel, "Wi-Fi · en3")
         XCTAssertEqual(route.localIP, "192.0.2.31")
         XCTAssertEqual(route.router, "192.0.2.1")
@@ -113,6 +116,8 @@ final class OverviewTests: XCTestCase {
             let overlay = NetworkCollector.routeInfo(name: "utun2", ipv4: ipv4, global: [:], service: service, interfaces: [wifi, vpn])
             XCTAssertEqual(overlay.localIP, ipv4 ? "198.51.100.7" : "2001:db8::1")
             XCTAssertEqual(overlay.wifiIP, "192.0.2.30")
+            XCTAssertNil(overlay.macAddress)
+            XCTAssertNil(overlay.wifiRSSI)
             XCTAssertNil(overlay.router)
             XCTAssertNil(overlay.subnetMask)
         }
@@ -121,6 +126,31 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(NetworkInfo.addressText(nil, masked: true), "Unavailable")
         XCTAssertEqual(Fmt.networkRate(512), "512 B/s")
         XCTAssertEqual(Fmt.networkBytes(0), "0 B")
+    }
+
+    func testEffectiveMACAndMissingSignal() {
+        func mac(_ bytes: [UInt8]) -> String? {
+            let name = Array("ethernet12".utf8)
+            var header = sockaddr_dl()
+            header.sdl_family = UInt8(AF_LINK)
+            header.sdl_nlen = UInt8(name.count)
+            header.sdl_alen = 6
+            let offset = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data)!
+            let buffer = withUnsafeBytes(of: header) { Array($0.prefix(offset)) } + name + bytes
+            return buffer.withUnsafeBytes(NetworkCollector.macAddress)
+        }
+        XCTAssertEqual(mac([0xd6, 0, 1, 2, 0xa, 0xff]), "d6:00:01:02:0a:ff")
+        XCTAssertNil(mac([1, 2]))
+        XCTAssertNil(mac([2, 0, 0, 0, 0, 0]))
+        XCTAssertNil(mac([0, 0, 0, 0, 0, 0]))
+        XCTAssertNil(NetworkInfo(interfaceName: "en0", localIP: nil, wifiRSSI: 0).wifiRSSI)
+        let fallback = NetworkInfo(interfaceName: "en0", localIP: nil, wifiLinkQuality: 50)
+        XCTAssertEqual(fallback.wifiReading?.label, "Wi-Fi link")
+        XCTAssertEqual(fallback.wifiReading?.value, "Poor")
+        let measured = NetworkInfo(interfaceName: "en0", localIP: nil, wifiRSSI: -64, wifiLinkQuality: 50)
+        XCTAssertEqual(measured.wifiReading?.value, "Good · -64 dBm")
+        XCTAssertNil(NetworkInfo(interfaceName: "en0", localIP: nil, wifiLinkQuality: -1).wifiReading)
+        XCTAssertEqual([-50, -65, -75, -76].map(NetworkInfo.signalQuality), ["Excellent", "Good", "Fair", "Poor"])
     }
 
     func testMissingAndZeroDiagnosticReadings() throws {

@@ -40,11 +40,7 @@ public struct NetworkInspectorView: View {
     }
 
     private var signalQuality: String {
-        guard let rssiDbm else { return "Unavailable" }
-        if rssiDbm >= -50 { return "Excellent" }
-        if rssiDbm >= -65 { return "Good" }
-        if rssiDbm >= -75 { return "Fair" }
-        return "Poor"
+        rssiDbm.map(NetworkInfo.signalQuality) ?? "Unavailable"
     }
 
     private var signalColor: Color {

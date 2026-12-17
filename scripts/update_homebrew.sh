@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Rewrites Formula/osprey.rb and Casks/osprey.rb with the real SHA-256 of the
-# release archives. Run by .github/workflows/release.yml after a release is
-# published; can also be run by hand:
-#   scripts/update_homebrew.sh 1.0.0 path/to/downloaded/assets
+# Generate the formula and cask from the release archives before publication.
+# The release workflow uploads both recipes in osprey-homebrew.tar.gz.
+# To update the tap, extract that archive at the repository root and commit the two recipes.
+# Manual generation: scripts/update_homebrew.sh <version> <downloaded-assets-dir>
 set -euo pipefail
 
 VERSION="${1:?usage: update_homebrew.sh <version> <assets-dir>}"

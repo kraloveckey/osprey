@@ -144,6 +144,10 @@ jobs:
           )
           tag="$GITHUB_REF_NAME"
           notes="docs/releases/$tag.md"
+          bash scripts/update_homebrew.sh "${tag#v}" release-assets
+          ruby -c Formula/osprey.rb
+          ruby -c Casks/osprey.rb
+          tar -czf release-assets/osprey-homebrew.tar.gz Formula/osprey.rb Casks/osprey.rb
           if existing=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             if [[ "$existing" != true ]]; then
               echo "Release $tag is already published."

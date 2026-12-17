@@ -332,7 +332,7 @@ final class StatusBarController: NSObject {
                 if loginEnabled() { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
             } catch { NSAlert(error: error).runModal() }
         })
-        toggle(menu, "Hide widget IP addresses", W.privacyMaskKey, false)
+        toggle(menu, "Hide widget network identifiers", W.privacyMaskKey, false)
         let metrics = submenu(menu, "Menu bar metrics")
         toggle(metrics, "CPU", W.menuBarShowCPUKey, W.defaultMenuBarShowCPU)
         toggle(metrics, "CPU temperature", W.menuBarShowTempKey, W.defaultMenuBarShowTemp)
