@@ -2,6 +2,7 @@ import AppKit
 import CoreWLAN
 import Foundation
 import SwiftUI
+import SystemConfiguration
 
 /// Detailed Wi-Fi and Network telemetry inspector with native speed testing (iStat Menus style).
 public struct NetworkInspectorView: View {
@@ -16,29 +17,30 @@ public struct NetworkInspectorView: View {
     @StateObject private var speedTester = NetworkSpeedTester()
     @StateObject private var connectionsCollector = ActiveConnectionsCollector()
 
-    @State private var wifiSSID: String = "Wi-Fi (Active)"
-    @State private var wifiBSSID: String = "6e:10:86:73:12:8f"
-    @State private var rssiDbm: Int = -27
-    @State private var noiseDbm: Int = -85
-    @State private var txRateMbps: Double = 229.0
-    @State private var channelInfo: String = "Channel 9 (2.4 GHz)"
-    @State private var phyMode: String = "802.11ax (Wi-Fi 6)"
-    @State private var security: String = "WPA2/WPA3 Personal"
-    @State private var localIP: String = "10.10.14.25"
-    @State private var gatewayIP: String = "10.10.14.1"
-    @State private var subnetMask: String = "255.255.255.0"
-    @State private var dnsServers: [String] = ["94.140.14.14", "94.140.15.15"]
+    @State private var wifiSSID = "Unavailable"
+    @State private var wifiBSSID = "Unavailable"
+    @State private var wifiInterface = "Unavailable"
+    @State private var rssiDbm: Int?
+    @State private var noiseDbm: Int?
+    @State private var txRateMbps: Double?
+    @State private var channelInfo = "Unavailable"
+    @State private var phyMode = "Unavailable"
+    @State private var security = "Unavailable"
+    @State private var route: NetworkInfo?
+    @State private var dnsServers: [String] = []
     @State private var publicIP: String = "Checking..."
     @State private var copiedReport: Bool = false
 
     public init() {}
 
     private var signalPercent: Int {
+        guard let rssiDbm else { return 0 }
         let clamped = max(-100, min(-30, rssiDbm))
         return Int(Double(clamped - (-100)) / 70.0 * 100.0)
     }
 
     private var signalQuality: String {
+        guard let rssiDbm else { return "Unavailable" }
         if rssiDbm >= -50 { return "Excellent" }
         if rssiDbm >= -65 { return "Good" }
         if rssiDbm >= -75 { return "Fair" }
@@ -46,10 +48,20 @@ public struct NetworkInspectorView: View {
     }
 
     private var signalColor: Color {
+        guard let rssiDbm else { return .gray }
         if rssiDbm >= -65 { return Color.green }
         if rssiDbm >= -75 { return Color.yellow }
         return Color.red
     }
+
+    private var snr: String {
+        guard let rssiDbm, let noiseDbm else { return "Unavailable" }
+        return "\(rssiDbm - noiseDbm) dB"
+    }
+
+    private var signalText: String { rssiDbm.map(String.init) ?? "–" }
+    private var noiseText: String { noiseDbm.map { "\($0) dBm" } ?? "Unavailable" }
+    private var rateText: String { txRateMbps.map { String(format: "%.0f", $0) } ?? "–" }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -201,14 +213,14 @@ public struct NetworkInspectorView: View {
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(rssiDbm)")
+                    Text(signalText)
                         .font(.system(size: 32, weight: .heavy, design: .rounded))
                         .foregroundStyle(signalColor)
                     Text("dBm")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.gray)
                     Spacer()
-                    Text("\(signalPercent)%")
+                    Text(rssiDbm == nil ? "–" : "\(signalPercent)%")
                         .font(.system(size: 18, weight: .bold, design: .rounded))
                         .foregroundStyle(Color.white)
                 }
@@ -237,25 +249,25 @@ public struct NetworkInspectorView: View {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color.gray)
                     Spacer()
-                    Text("SNR: \(rssiDbm - noiseDbm) dB")
+                    Text("SNR: " + snr)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.cyan)
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(String(format: "%.0f", txRateMbps))
+                    Text(rateText)
                         .font(.system(size: 32, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color.cyan)
                     Text("Mbps")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.gray)
                     Spacer()
-                    Text("Noise: \(noiseDbm) dBm")
+                    Text("Noise: " + noiseText)
                         .font(.system(size: 11))
                         .foregroundStyle(Color.gray)
                 }
 
-                Text("Interface: en0 · \(security)")
+                Text("Interface: \(wifiInterface) · \(security)")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.gray)
             }
@@ -445,16 +457,16 @@ public struct NetworkInspectorView: View {
 
             Grid(horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
-                    detailItem(title: "Local IPv4", value: localIP)
-                    detailItem(title: "Subnet Mask", value: subnetMask)
+                    detailItem(title: "Local IP", value: route?.localIP ?? "Unavailable")
+                    detailItem(title: "Subnet Mask", value: route?.subnetMask ?? "Unavailable")
                 }
                 GridRow {
-                    detailItem(title: "Default Gateway", value: gatewayIP)
+                    detailItem(title: "Default Gateway", value: route?.router ?? "Unavailable")
                     detailItem(title: "Public WAN IP", value: publicIP)
                 }
                 GridRow {
-                    detailItem(title: "Primary DNS", value: dnsServers.first ?? "1.1.1.1")
-                    detailItem(title: "Secondary DNS", value: dnsServers.count > 1 ? dnsServers[1] : "8.8.8.8")
+                    detailItem(title: "Primary DNS", value: dnsServers.first ?? "Unavailable")
+                    detailItem(title: "Secondary DNS", value: dnsServers.count > 1 ? dnsServers[1] : "Unavailable")
                 }
             }
         }
@@ -470,7 +482,7 @@ public struct NetworkInspectorView: View {
         HStack(spacing: 12) {
             Button {
                 Task {
-                    await speedTester.runLatencyTest(gatewayIP: gatewayIP, dnsServer: dnsServers.first)
+                    await speedTester.runLatencyTest(gatewayIP: route?.router ?? "", dnsServer: dnsServers.first)
                 }
             } label: {
                 HStack(spacing: 5) {
@@ -535,81 +547,36 @@ public struct NetworkInspectorView: View {
     }
 
     private func refreshAll() {
-        if let iface = CWWiFiClient.shared().interface() {
-            if let ssid = iface.ssid(), !ssid.isEmpty {
-                self.wifiSSID = ssid
-            }
-            if let bssid = iface.bssid(), !bssid.isEmpty {
-                self.wifiBSSID = bssid
-            }
-            let rssi = iface.rssiValue()
-            if rssi != 0 {
-                self.rssiDbm = rssi
-            }
-            let noise = iface.noiseMeasurement()
-            if noise != 0 {
-                self.noiseDbm = noise
-            }
-            let rate = iface.transmitRate()
-            if rate > 0 {
-                self.txRateMbps = rate
-            }
-            if let channel = iface.wlanChannel() {
-                let band = channel.channelBand == .band5GHz ? "5 GHz" : (channel.channelBand == .band6GHz ? "6 GHz" : "2.4 GHz")
-                self.channelInfo = "Channel \(channel.channelNumber) (\(band))"
-            }
+        let iface = CWWiFiClient.shared().interface()
+        wifiInterface = iface?.interfaceName ?? "Unavailable"
+        wifiSSID = iface?.ssid() ?? "Unavailable"
+        wifiBSSID = iface?.bssid() ?? "Unavailable"
+        rssiDbm = iface.map { $0.rssiValue() }.flatMap { $0 < 0 ? $0 : nil }
+        noiseDbm = iface.map { $0.noiseMeasurement() }.flatMap { $0 < 0 ? $0 : nil }
+        txRateMbps = iface.map { $0.transmitRate() }.flatMap { $0 > 0 ? $0 : nil }
+        if let channel = iface?.wlanChannel() {
+            let band = channel.channelBand == .band5GHz ? "5 GHz" : (channel.channelBand == .band6GHz ? "6 GHz" : "2.4 GHz")
+            channelInfo = "Channel \(channel.channelNumber) (\(band))"
+        } else {
+            channelInfo = "Unavailable"
+        }
+        let modes = [1: "802.11a", 2: "802.11b", 3: "802.11g", 4: "802.11n", 5: "802.11ac", 6: "802.11ax", 7: "802.11be"]
+        phyMode = iface.flatMap { modes[$0.activePHYMode().rawValue] } ?? "Unavailable"
+        let securityModes = ["Open", "WEP", "WPA Personal", "WPA Personal Mixed", "WPA2 Personal", "Personal",
+                             "Dynamic WEP", "WPA Enterprise", "WPA Enterprise Mixed", "WPA2 Enterprise", "Enterprise",
+                             "WPA3 Personal", "WPA3 Enterprise", "WPA3 Transition", "OWE", "OWE Transition"]
+        if let mode = iface?.security().rawValue, iface?.wlanChannel() != nil, securityModes.indices.contains(mode) {
+            security = securityModes[mode]
+        } else {
+            security = "Unavailable"
         }
 
-        readIPConfig()
+        route = NetworkCollector().info()
+        let dns = SCDynamicStoreCopyValue(nil, "State:/Network/Global/DNS" as CFString) as? [String: Any]
+        dnsServers = dns?["ServerAddresses"] as? [String] ?? []
         fetchPublicIP()
         Task {
-            await speedTester.runLatencyTest(gatewayIP: gatewayIP, dnsServer: dnsServers.first)
-        }
-    }
-
-    private func readIPConfig() {
-        let pipe = Pipe()
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/sbin/route")
-        proc.arguments = ["-n", "get", "default"]
-        proc.standardOutput = pipe
-        try? proc.run()
-        proc.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        if let out = String(data: data, encoding: .utf8) {
-            for line in out.components(separatedBy: "\n") {
-                let parts = line.split(separator: ":").map { $0.trimmingCharacters(in: .whitespaces) }
-                if parts.count == 2 {
-                    if parts[0] == "gateway" {
-                        self.gatewayIP = parts[1]
-                    }
-                }
-            }
-        }
-
-        let dnsPipe = Pipe()
-        let dnsProc = Process()
-        dnsProc.executableURL = URL(fileURLWithPath: "/usr/sbin/scutil")
-        dnsProc.arguments = ["--dns"]
-        dnsProc.standardOutput = dnsPipe
-        try? dnsProc.run()
-        dnsProc.waitUntilExit()
-
-        let dnsData = dnsPipe.fileHandleForReading.readDataToEndOfFile()
-        if let dnsOut = String(data: dnsData, encoding: .utf8) {
-            var servers: [String] = []
-            for line in dnsOut.components(separatedBy: "\n") {
-                if line.contains("nameserver[") {
-                    let parts = line.split(separator: ":").map { $0.trimmingCharacters(in: .whitespaces) }
-                    if parts.count >= 2 && !servers.contains(parts[1]) {
-                        servers.append(parts[1])
-                    }
-                }
-            }
-            if !servers.isEmpty {
-                self.dnsServers = servers
-            }
+            await speedTester.runLatencyTest(gatewayIP: route?.router ?? "", dnsServer: dnsServers.first)
         }
     }
 
@@ -640,17 +607,17 @@ public struct NetworkInspectorView: View {
         ================================================================================
         Wi-Fi Network SSID:    \(wifiSSID)
         Access Point BSSID:    \(wifiBSSID)
-        Signal Strength:       \(rssiDbm) dBm (\(signalPercent)%, \(signalQuality))
-        Noise Floor:           \(noiseDbm) dBm
-        Signal-to-Noise Ratio: \(rssiDbm - noiseDbm) dB
-        Transmit Link Rate:    \(String(format: "%.0f", txRateMbps)) Mbps
+        Signal Strength:       \(signalText) dBm (\(signalQuality))
+        Noise Floor:           \(noiseText)
+        Signal-to-Noise Ratio: \(snr)
+        Transmit Link Rate:    \(rateText) Mbps
         Channel & Frequency:   \(channelInfo)
         PHY Protocol:          \(phyMode)
         Security:              \(security)
 
-        Local IPv4 Address:    \(localIP)
-        Subnet Mask:           \(subnetMask)
-        Default Gateway:       \(gatewayIP)
+        Local IP Address:      \(route?.localIP ?? "Unavailable")
+        Subnet Mask:           \(route?.subnetMask ?? "Unavailable")
+        Default Gateway:       \(route?.router ?? "Unavailable")
         Public WAN IP:         \(publicIP)
         DNS Nameservers:       \(dnsServers.joined(separator: ", "))
         Latency (Ping):        \(speedTester.pingLatencyText ?? "N/A") (\(speedTester.pingNote ?? "N/A"))

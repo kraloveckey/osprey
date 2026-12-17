@@ -142,6 +142,26 @@ public final class SMCTemperature {
         return Float(bitPattern: UInt32(b.0) | UInt32(b.1) << 8 | UInt32(b.2) << 16 | UInt32(b.3) << 24)
     }
 
+    func fanValue(_ name: String) -> Int? {
+        guard connection != 0 else { return nil }
+        var input = SMCParamStruct(), info = SMCParamStruct(), output = SMCParamStruct()
+        input.key = Self.fourCC(name)
+        input.data8 = CMD_READ_KEYINFO
+        guard call(&input, &info) == kIOReturnSuccess, info.result == 0 else { return nil }
+        input.keyInfo = info.keyInfo
+        input.data8 = CMD_READ_BYTES
+        guard call(&input, &output) == kIOReturnSuccess, output.result == 0 else { return nil }
+        let b = output.bytes
+        switch (Self.fourCCString(info.keyInfo.dataType), info.keyInfo.dataSize) {
+        case ("ui8 ", 1): return Int(b.0)
+        case ("fpe2", 2): return Int(UInt16(b.0) << 8 | UInt16(b.1)) / 4
+        case ("flt ", 4):
+            let value = Float(bitPattern: UInt32(b.0) | UInt32(b.1) << 8 | UInt32(b.2) << 16 | UInt32(b.3) << 24)
+            return value.isFinite && (0...100_000).contains(value) ? Int(value.rounded()) : nil
+        default: return nil
+        }
+    }
+
     // MARK: - FourCC helpers
 
     static func fourCC(_ s: String) -> UInt32 {

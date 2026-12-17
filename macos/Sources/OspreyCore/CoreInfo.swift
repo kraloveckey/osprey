@@ -4,7 +4,7 @@ public enum CoreInfo {
     /// App version: CFBundleShortVersionString of the running bundle (set by
     /// scripts/bundle_app.sh from Cargo.toml), so there is one source of truth.
     public static let version: String =
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.4"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
 
     public static var modelIdentifier: String {
         var size = 0

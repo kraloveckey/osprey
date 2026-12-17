@@ -1,3 +1,4 @@
+import CoreWLAN
 import Foundation
 import SystemConfiguration
 import Darwin
@@ -40,54 +41,42 @@ public final class NetworkCollector {
         return result
     }
 
-    /// Returns the primary network interface name and its IPv4 address,
-    /// or nil when the machine is offline or the dynamic store is unavailable.
     public func info() -> NetworkInfo? {
-        guard let store = SCDynamicStoreCreate(nil, "osprey" as CFString, nil, nil) else {
-            return nil
-        }
-
-
-        guard
-            let raw = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString),
-            let dict = raw as? [String: Any],
-            let iface = dict["PrimaryInterface"] as? String
-        else {
-            return nil
-        }
-
-        let ip = ipv4Address(for: iface)
-        return NetworkInfo(interfaceName: iface, localIP: ip)
+        info(interfaces: interfaces())
     }
 
-    // MARK: - Private helpers
-
-    /// Finds the IPv4 address of the named interface via a second getifaddrs pass.
-    private func ipv4Address(for name: String) -> String? {
-        var ifap: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifap) == 0, let base = ifap else { return nil }
-        defer { freeifaddrs(base) }
-
-        var cursor: UnsafeMutablePointer<ifaddrs>? = base
-        while let ifa = cursor {
-            defer { cursor = ifa.pointee.ifa_next }
-
-            guard
-                String(cString: ifa.pointee.ifa_name) == name,
-                ifa.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET),
-                let addrPtr = ifa.pointee.ifa_addr
-            else { continue }
-
-            var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            return addrPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { sinPtr in
-                var addr = sinPtr.pointee.sin_addr
-                guard let cstr = inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) else {
-                    return nil
-                }
-                return String(cString: cstr)
-            }
+    func info(interfaces: [InterfaceDetails]) -> NetworkInfo? {
+        guard let store = SCDynamicStoreCreate(nil, "osprey" as CFString, nil, nil) else { return nil }
+        func state(_ key: String) -> [String: Any] {
+            SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any] ?? [:]
+        }
+        for family in ["IPv4", "IPv6"] {
+            let global = state("State:/Network/Global/" + family)
+            guard let name = global["PrimaryInterface"] as? String else { continue }
+            let service = (global["PrimaryService"] as? String).map { state("State:/Network/Service/\($0)/\(family)") } ?? [:]
+            let wifi = interfaces.first { $0.symbol == "wifi" && $0.id == name }
+            let radio = wifi.flatMap { CWWiFiClient.shared().interface(withName: $0.id) }
+            let rate = radio?.transmitRate()
+            return Self.routeInfo(name: name, ipv4: family == "IPv4", global: global, service: service,
+                                  interfaces: interfaces, wifiName: radio?.ssid(), wifiRate: rate.flatMap { $0 > 0 ? Int($0) : nil })
         }
         return nil
+    }
+
+    static func routeInfo(name: String, ipv4: Bool, global: [String: Any], service: [String: Any],
+                          interfaces: [InterfaceDetails], wifiName: String? = nil, wifiRate: Int? = nil) -> NetworkInfo {
+        let device = interfaces.first { $0.id == name }
+        let config = service["InterfaceName"] as? String == name ? service : [:]
+        let addresses = config["Addresses"] as? [String] ?? []
+        let address = addresses.first ?? device?.addresses.first { ipv4 ? !$0.contains(":") : $0.contains(":") }
+        let wifi = interfaces.first { $0.active && $0.symbol == "wifi" && $0.id != name && !$0.addresses.isEmpty }
+        let wifiIP = wifi?.addresses.first { !$0.contains(":") } ?? wifi?.addresses.first
+        let label = device?.symbol == "wifi" ? "Wi-Fi" : device?.displayName
+        return NetworkInfo(interfaceName: name, localIP: address,
+                           interfaceLabel: label.flatMap { $0 == name ? nil : "\($0) · \(name)" },
+                           router: global["Router"] as? String ?? config["Router"] as? String,
+                           subnetMask: (config["SubnetMasks"] as? [String])?.first,
+                           wifiIP: wifiIP, wifiName: wifiName, wifiRate: wifiRate)
     }
 }
 

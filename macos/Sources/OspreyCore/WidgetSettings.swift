@@ -11,6 +11,8 @@ public extension Notification.Name {
 
 /// Shared widget settings (UserDefaults keys and bounds).
 public enum WidgetSettings {
+    public static let privacyMaskKey = "privacyMaskEnabled"
+
     // MARK: - Position / size
 
     /// Pins the widget: blocks both dragging and resizing.

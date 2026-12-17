@@ -400,7 +400,7 @@ public struct WidgetRootView: View {
         case .cpu:
             CPUSectionView(snapshot: store.cpu, history: store.cpuHistory.values, temperature: store.cpuTemperature).equatable()
         case .memory:
-            MemorySectionView(snapshot: store.memory, swap: store.advisory?.swapUsedFormatted).equatable()
+            MemorySectionView(snapshot: store.memory, swap: store.advisory?.swapUsedFormatted, pressure: store.memoryPressure).equatable()
         case .disk:
             DiskSectionView(
                 usage: store.diskUsage,
@@ -417,7 +417,8 @@ public struct WidgetRootView: View {
                 rates: store.netRates,
                 info: store.networkInfo,
                 downloadHistory: store.netInHistory.values,
-                uploadHistory: store.netOutHistory.values
+                uploadHistory: store.netOutHistory.values,
+                session: NetIOCounters(bytesIn: store.networkSession.stats.total.incoming, bytesOut: store.networkSession.stats.total.outgoing)
             ).equatable()
         case .processes:
             ProcessesSectionView(processes: store.topProcesses).equatable()

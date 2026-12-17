@@ -1,29 +1,17 @@
-/// Telemetry for connected AC charger and charging cable authentication.
+import Foundation
+
+/// Adapter metadata reported by the battery service.
 public struct AdapterInfo: Equatable, Sendable {
     public let isConnected: Bool
-    public let watts: Int
-    public let isAppleOriginal: Bool
+    public let watts: Int?
     public let adapterName: String
     public let vendor: String
-    public let cableDescription: String
-    public let isCableOriginal: Bool
 
-    public init(
-        isConnected: Bool,
-        watts: Int,
-        isAppleOriginal: Bool,
-        adapterName: String,
-        vendor: String,
-        cableDescription: String,
-        isCableOriginal: Bool
-    ) {
+    public init(isConnected: Bool, watts: Int?, adapterName: String, vendor: String) {
         self.isConnected = isConnected
         self.watts = watts
-        self.isAppleOriginal = isAppleOriginal
         self.adapterName = adapterName
         self.vendor = vendor
-        self.cableDescription = cableDescription
-        self.isCableOriginal = isCableOriginal
     }
 }
 
@@ -84,5 +72,40 @@ public struct PowerSnapshot: Equatable, Sendable {
         self.reportedAdapterWatts = reportedAdapterWatts
         self.systemWatts = systemWatts
         self.isLowPowerMode = isLowPowerMode
+    }
+}
+
+enum BatteryReport {
+    static func measurements(_ p: PowerSnapshot?) -> [(title: String, value: String, detail: String)] {
+        func reading(_ value: Int?, _ unit: String = "") -> String {
+            value.map { "\($0)\(unit)" } ?? "Unavailable"
+        }
+        return [
+            ("Power source", p.map { $0.isACConnected ? "AC power" : "Battery" } ?? "Unavailable", "IOPowerSources"),
+            ("Low Power Mode", p.map { $0.isLowPowerMode ? "On" : "Off" } ?? "Unavailable", "macOS power setting"),
+            ("Battery power", p?.systemWatts.map { String(format: "%+.1f W", $0) } ?? "Unavailable", "Pack voltage × current"),
+            ("Pack voltage", reading(p?.voltageMillivolts, " mV"), "Battery pack"),
+            ("Current", reading(p?.amperageMilliamp, " mA"), "Battery pack"),
+            ("Cycle count", reading(p?.cycleCount), "Accumulated cycles"),
+            ("Remaining capacity", reading(p?.remainingCapacityMAh, " mAh"), "Current charge"),
+            ("Full capacity", reading(p?.fullCapacityMAh, " mAh"), "Maximum charge"),
+            ("Design capacity", reading(p?.designCapacityMAh, " mAh"), "Design rating"),
+            ("Battery temperature", p?.temperatureCelsius.map { String(format: "%.1f °C", $0) } ?? "Unavailable", "Battery sensor"),
+            ("Power adapter", p?.adapter?.adapterName ?? "Unavailable", p?.adapter?.vendor ?? "Vendor unavailable"),
+            ("Adapter rating", reading(p?.reportedAdapterWatts, " W"), "Reported by the adapter")
+        ]
+    }
+
+    static func json(_ p: PowerSnapshot?) throws -> Data {
+        let fields: [String: Any?] = [
+            "levelPercent": p.map { $0.levelFraction * 100 }, "healthPercent": p?.healthFraction.map { $0 * 100 },
+            "isCharging": p?.isCharging, "isACConnected": p?.isACConnected, "systemWatts": p?.systemWatts,
+            "voltageMillivolts": p?.voltageMillivolts, "amperageMilliamp": p?.amperageMilliamp,
+            "cycleCount": p?.cycleCount, "temperatureCelsius": p?.temperatureCelsius,
+            "timeRemainingMinutes": p?.timeRemainingMinutes, "isTimeEstimated": p?.isTimeEstimated,
+            "remainingCapacityMAh": p?.remainingCapacityMAh, "fullCapacityMAh": p?.fullCapacityMAh,
+            "designCapacityMAh": p?.designCapacityMAh, "adapterWatts": p?.reportedAdapterWatts
+        ]
+        return try JSONSerialization.data(withJSONObject: fields.mapValues { $0 ?? NSNull() }, options: [.prettyPrinted, .sortedKeys])
     }
 }

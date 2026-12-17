@@ -36,17 +36,9 @@ public struct ThermalInspectorView: View {
                         Text("Thermal Sensors & Cooling")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Color.white)
-                        if let r = report {
-                            Text(r.isPassive ? "Passive Fanless" : "Active Fan")
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.2))
-                                .foregroundStyle(Color.orange)
-                                .clipShape(Capsule())
-                        }
+
                     }
-                    Text("Per-core silicon junction thermistors, chassis dissipation & cooling health")
+                    Text("Temperature sensors, fan speeds and macOS thermal state")
                         .font(.system(size: 11))
                         .foregroundStyle(Color.gray)
                 }
@@ -70,122 +62,28 @@ public struct ThermalInspectorView: View {
             .padding(.top, 18)
 
             if let rep = report {
-                // Top Telemetry Cards
-                HStack(spacing: 14) {
-                    // Thermal Pressure Card
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("THERMAL PRESSURE")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.gray)
-                        HStack(spacing: 6) {
-                            Circle().fill(Color.green).frame(width: 8, height: 8)
-                            Text(rep.thermalPressure)
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Color.white)
-                        }
-                        Text("No throttling detected · 100% compute capacity")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color.gray)
+                VStack(alignment: .leading, spacing: 8) {
+                    LabeledContent("System thermal state", value: rep.thermalPressure)
+                    LabeledContent("Fan count", value: rep.fanCount.map(String.init) ?? "Unavailable")
+                    ForEach(rep.fans) { fan in
+                        LabeledContent("Fan \(fan.id + 1)", value: "\(fan.rpm) RPM")
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.04))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
-
-                    // Cooling Architecture Card
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("COOLING ARCHITECTURE")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.gray)
-                        HStack(spacing: 6) {
-                            Image(systemName: rep.isPassive ? "leaf.fill" : "fanblades.fill")
-                                .foregroundStyle(rep.isPassive ? Color.green : Color.cyan)
-                            Text(rep.isPassive ? "Silent Passive Dissipation" : "\(rep.fanRPM) RPM")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Color.white)
-                        }
-                        Text(rep.isPassive ? "MacBook Air Unibody Aluminum Heatsink" : "Dual High-Efficiency Turbofan")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color.gray)
+                    if let count = rep.fanCount, count > rep.fans.count {
+                        Text("Some fan speed readings are unavailable.").foregroundStyle(.secondary)
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.04))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
                 }
-                .padding(.horizontal, 20)
-
-                // Fan Tachometers (if active cooling)
-                if !rep.fans.isEmpty {
-                    HStack(spacing: 12) {
-                        ForEach(rep.fans) { fan in
-                            HStack(spacing: 10) {
-                                Image(systemName: "fanblades")
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Color.cyan)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text(fan.name)
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(Color.white)
-                                        Spacer()
-                                        Text("\(fan.rpm) RPM (\(fan.percent)%)")
-                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(Color.cyan)
-                                    }
-                                    GeometryReader { geo in
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(Color.white.opacity(0.08)).frame(height: 4)
-                                            Capsule().fill(Color.cyan).frame(width: max(2, min(geo.size.width, geo.size.width * CGFloat(fan.percent) / 100.0)), height: 4)
-                                        }
-                                    }
-                                    .frame(height: 4)
-                                }
-                            }
-                            .padding(10)
-                            .frame(maxWidth: .infinity)
-                            .background(Color.white.opacity(0.03))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.05), lineWidth: 1))
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                }
-
-                // Cooling Policy Bar
-                HStack(spacing: 6) {
-                    Image(systemName: "slider.horizontal.3")
-                        .foregroundStyle(Color.gray)
-                    Text("Thermal Policy:")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.gray)
-                    Text(rep.coolingProfile)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.white)
-                    Spacer()
-                    Text(rep.isPassive ? "Passive Thermal Dissipation (Zero Acoustics)" : "Active SMC Dynamic Closed-Loop")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.gray)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.02))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.04), lineWidth: 1))
+                .padding(14)
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
                 .padding(.horizontal, 20)
 
                 // Thermal Zones Grid
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("SILICON THERMAL SENSOR MATRIX")
+                        Text("TEMPERATURE SENSORS")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Color.gray)
                         Spacer()
-                        Text("Average: \(String(format: "%.1f°C", rep.averageTempC)) - Peak: \(String(format: "%.1f°C", rep.peakTempC))")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color.gray)
+                        if rep.zones.isEmpty { Text("Unavailable").foregroundStyle(.secondary) }
                     }
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {

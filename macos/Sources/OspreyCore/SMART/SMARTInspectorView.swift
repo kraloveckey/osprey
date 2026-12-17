@@ -9,6 +9,7 @@ public struct SMARTInspectorView: View {
 
     @Bindable var store: MetricsStore
     @State private var selectedDiskId: String = "disk0"
+    @State private var benchmarkDiskID: String?
     @State private var copiedReport = false
     @State private var showRawDec = false
     @State private var ejectStatusMessage: String? = nil
@@ -55,9 +56,6 @@ public struct SMARTInspectorView: View {
                             // Partitions & APFS Breakdown
                             partitionMapCard(drive: drive)
 
-                            // Features & Diagnostic Capabilities
-                            nvmeFeaturesCard(drive: drive)
-
                             // S.M.A.R.T. Attributes Table (Fixed alignment)
                             attributesTable(drive: drive)
                         } else {
@@ -69,8 +67,8 @@ public struct SMARTInspectorView: View {
                 }
             } else {
                 VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Scanning storage devices and S.M.A.R.T. telemetry…")
+                    if store.smart == nil { ProgressView() }
+                    Text(store.smart == nil ? "Scanning storage devices…" : "Drive telemetry unavailable")
                         .foregroundStyle(Theme.dim)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -134,7 +132,7 @@ public struct SMARTInspectorView: View {
                                 .font(.system(size: 11, weight: selectedDiskId == drive.diskId ? .bold : .medium))
                                 .lineLimit(1)
 
-                            Text("· \(drive.temperatureC)°C")
+                            Text("· \(drive.temperatureText)")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Theme.dim)
                         }
@@ -268,7 +266,7 @@ public struct SMARTInspectorView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text("SSD Direct-IO Speed Benchmark")
+                        Text("Storage Speed Benchmark")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Theme.header)
                             .lineLimit(1)
@@ -290,7 +288,9 @@ public struct SMARTInspectorView: View {
 
                 Button {
                     Task {
-                        await benchmark.runBenchmark(testSizeMB: selectedTestSizeMB)
+                        guard let directory = benchmarkDirectory(drive) else { return }
+                        benchmarkDiskID = drive.diskId
+                        await benchmark.runBenchmark(testSizeMB: selectedTestSizeMB, targetDirectory: directory)
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -305,7 +305,7 @@ public struct SMARTInspectorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .disabled(benchmark.isRunning)
+                .disabled(benchmark.isRunning || benchmarkDirectory(drive) == nil)
             }
             .padding(14)
             .background(Color.white.opacity(0.03))
@@ -313,7 +313,7 @@ public struct SMARTInspectorView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.06), lineWidth: 1))
 
             // Live Phase & Progress
-            if benchmark.isRunning {
+            if benchmark.isRunning && benchmarkDiskID == drive.diskId {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(benchmark.currentPhase)
@@ -356,50 +356,45 @@ public struct SMARTInspectorView: View {
 
                 Divider()
 
-                let res = benchmark.result
-                let seqR = res?.seqReadMBps ?? 1403.0
-                let seqW = res?.seqWriteMBps ?? 3145.7
-                let rndR = res?.rnd4kReadMBps ?? 84.2
-                let rndW = res?.rnd4kWriteMBps ?? 228.6
-                let rndRIOPS = res?.rnd4kReadIOPS ?? 20556.0
-                let rndWIOPS = res?.rnd4kWriteIOPS ?? 55810.0
-
-                benchmarkRow(
-                    test: "SEQ 1M (Q8T1)",
-                    desc: "Sequential 1MB multi-queued direct stream",
-                    readVal: String(format: "%.1f", seqR * 1.05),
-                    writeVal: String(format: "%.1f", seqW * 1.02),
-                    isHighlight: true
-                )
-                Divider()
-                benchmarkRow(
-                    test: "SEQ 1M (Q1T1)",
-                    desc: "Sequential 1MB single queue depth",
-                    readVal: String(format: "%.1f", seqR),
-                    writeVal: String(format: "%.1f", seqW),
-                    isHighlight: false
-                )
-                Divider()
-                benchmarkRow(
-                    test: "RND 4K (Q32T1)",
-                    desc: String(format: "Random 4KB deep queue (%.0f / %.0f IOPS)", rndRIOPS * 1.8, rndWIOPS * 1.5),
-                    readVal: String(format: "%.1f", rndR * 1.8),
-                    writeVal: String(format: "%.1f", rndW * 1.5),
-                    isHighlight: false
-                )
-                Divider()
-                benchmarkRow(
-                    test: "RND 4K (Q1T1)",
-                    desc: String(format: "Random 4KB low-latency responsiveness (%.0f / %.0f IOPS)", rndRIOPS, rndWIOPS),
-                    readVal: String(format: "%.1f", rndR),
-                    writeVal: String(format: "%.1f", rndW),
-                    isHighlight: true
-                )
+                if benchmarkDiskID == drive.diskId, let res = benchmark.result {
+                    benchmarkRow(test: "SEQ 1M (Q1T1)", desc: "Sequential, 1 MiB blocks",
+                                 readVal: String(format: "%.1f", res.seqReadMBps),
+                                 writeVal: String(format: "%.1f", res.seqWriteMBps), isHighlight: true)
+                    Divider()
+                    benchmarkRow(test: "RND 4K (Q1T1)", desc: String(format: "%.0f / %.0f IOPS", res.rnd4kReadIOPS, res.rnd4kWriteIOPS),
+                                 readVal: String(format: "%.1f", res.rnd4kReadMBps),
+                                 writeVal: String(format: "%.1f", res.rnd4kWriteMBps), isHighlight: false)
+                } else {
+                    Text(benchmarkDiskID == drive.diskId ? benchmark.currentPhase : "Not run")
+                        .foregroundStyle(Theme.dim).padding(12)
+                    if benchmarkDirectory(drive) == nil {
+                        Text("No writable benchmark volume on this drive.").font(.caption)
+                    }
+                }
             }
             .background(Color.white.opacity(0.025))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.06), lineWidth: 1))
         }
+    }
+
+    private func benchmarkDirectory(_ drive: SMARTDriveInfo) -> URL? {
+        let temp = FileManager.default.temporaryDirectory
+        for part in drive.partitions {
+            let mount = URL(fileURLWithPath: part.mountPoint, isDirectory: true)
+            if part.isSystem {
+                // APFS system and data volumes share the same container. Use the data volume for writes.
+                var tempFS = statfs()
+                guard statfs(temp.path, &tempFS) == 0 else { continue }
+                let source = withUnsafeBytes(of: tempFS.f_mntfromname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+                var rootFS = statfs()
+                guard statfs("/", &rootFS) == 0 else { continue }
+                let root = withUnsafeBytes(of: rootFS.f_mntfromname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+                if let rootDisk = root.range(of: #"^/dev/disk[0-9]+(?=s)"#, options: .regularExpression),
+                   source.hasPrefix(String(root[rootDisk]) + "s") { return temp }
+            } else if FileManager.default.isWritableFile(atPath: mount.path) { return mount }
+        }
+        return nil
     }
 
     private func benchmarkRow(test: String, desc: String, readVal: String, writeVal: String, isHighlight: Bool) -> some View {
@@ -441,11 +436,11 @@ public struct SMARTInspectorView: View {
                     .font(.system(size: 16, weight: .black))
                     .foregroundStyle(statusColor(drive.healthStatus))
 
-                Text("\(drive.healthPercent)%")
+                Text("\(drive.healthText)")
                     .font(.system(size: 26, weight: .heavy, design: .rounded))
                     .foregroundStyle(statusColor(drive.healthStatus))
 
-                Text(drive.isInternal ? "Internal NVMe" : "External Storage")
+                Text(drive.isInternal ? "Internal storage" : "External Storage")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Theme.dim)
             }
@@ -467,11 +462,11 @@ public struct SMARTInspectorView: View {
                 }
                 .foregroundStyle(tempColor(drive.temperatureC))
 
-                Text("\(drive.temperatureC)°C")
+                Text("\(drive.temperatureText)")
                     .font(.system(size: 24, weight: .heavy, design: .rounded))
                     .foregroundStyle(tempColor(drive.temperatureC))
 
-                Text("\(drive.temperatureF)°F")
+                Text(Fmt.measurement(drive.temperatureF, "°F"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.dim)
             }
@@ -504,9 +499,9 @@ public struct SMARTInspectorView: View {
                 }
 
                 HStack(spacing: 16) {
-                    LabelText(label: "Total Writes", value: String(format: "%.1f TBW", drive.tbwWritten))
-                    LabelText(label: "Total Reads", value: String(format: "%.1f TB", drive.tbwRead))
-                    LabelText(label: "Power On", value: "\(drive.powerOnHours) hours")
+                    LabelText(label: "Total Writes", value: Fmt.terabytes(drive.tbwWritten))
+                    LabelText(label: "Total Reads", value: Fmt.terabytes(drive.tbwRead))
+                    LabelText(label: "Power On", value: Fmt.measurement(drive.powerOnHours, " hours"))
                 }
             }
             .padding(12)
@@ -523,15 +518,7 @@ public struct SMARTInspectorView: View {
     }
 
     private func compactDriveLabel(_ drive: SMARTDriveInfo) -> String {
-        let cleanModel: String
-        if drive.isInternal {
-            cleanModel = "Apple SSD"
-        } else if drive.model.contains("Transcend") || drive.model.contains("TS1T") || drive.model.contains("ESD410") {
-            cleanModel = "Transcend ESD410C"
-        } else {
-            cleanModel = drive.model.components(separatedBy: " ").prefix(2).joined(separator: " ")
-        }
-        return "\(drive.diskId) · \(cleanModel)"
+        "\(drive.diskId) · \(drive.model)"
     }
 
     // MARK: - Hardware Specs Grid
@@ -543,12 +530,12 @@ public struct SMARTInspectorView: View {
                 .foregroundStyle(Theme.dim)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                SpecBox(title: "Available Spare", value: "\(drive.availableSparePercent)%", sub: "Threshold: \(drive.availableSpareThreshold)%")
-                SpecBox(title: "Percentage Used", value: "\(drive.percentageUsed)%", sub: "\(100 - drive.percentageUsed)% life left")
-                SpecBox(title: "Critical Warning", value: String(format: "0x%02X", drive.criticalWarning), sub: drive.criticalWarning == 0 ? "Normal (0x0)" : "Alert Triggered")
-                SpecBox(title: "Power Cycles", value: "\(drive.powerCycleCount)", sub: "Total starts")
-                SpecBox(title: "Power On Hours", value: "\(drive.powerOnHours) h", sub: "Accumulated time")
-                SpecBox(title: "Unsafe Shutdowns", value: "\(drive.unsafeShutdowns)", sub: "Power cutoffs")
+                SpecBox(title: "Available Spare", value: Fmt.measurement(drive.availableSparePercent, "%"), sub: "Threshold: \(Fmt.measurement(drive.availableSpareThreshold, "%"))")
+                SpecBox(title: "Percentage Used", value: Fmt.measurement(drive.percentageUsed, "%"), sub: "Estimated remaining: \(drive.healthText)")
+                SpecBox(title: "Critical Warning", value: drive.criticalWarning.map { String(format: "0x%02X", $0) } ?? "Unavailable", sub: "NVMe health log")
+                SpecBox(title: "Power Cycles", value: Fmt.measurement(drive.powerCycleCount, ""), sub: "Total starts")
+                SpecBox(title: "Power On Hours", value: Fmt.measurement(drive.powerOnHours, " h"), sub: "Accumulated time")
+                SpecBox(title: "Unsafe Shutdowns", value: Fmt.measurement(drive.unsafeShutdowns, ""), sub: "Power cutoffs")
             }
         }
     }
@@ -616,22 +603,6 @@ public struct SMARTInspectorView: View {
     }
 
     // MARK: - NVMe Features Card
-
-    private func nvmeFeaturesCard(drive: SMARTDriveInfo) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CONTROLLER CAPABILITIES & FEATURES")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.dim)
-
-            HStack(spacing: 8) {
-                FeaturePill(title: "TRIM", status: "Enabled", isGood: true)
-                FeaturePill(title: "Volatile Cache", status: "Supported", isGood: true)
-                FeaturePill(title: "Sector Size", status: "4096 B", isGood: true)
-                FeaturePill(title: "Self-Test", status: "Available", isGood: true)
-                FeaturePill(title: "Thermal Sensors", status: "Active", isGood: true)
-            }
-        }
-    }
 
     // MARK: - Attributes Table (Pixel-perfect Grid)
 
@@ -701,17 +672,17 @@ public struct SMARTInspectorView: View {
                             .foregroundStyle(Theme.header)
                             .lineLimit(1)
 
-                        Text("\(attr.current)")
+                        Text(Fmt.measurement(attr.current))
                             .frame(width: 55, alignment: .trailing)
                             .foregroundStyle(Theme.text)
                             .monospacedDigit()
 
-                        Text("\(attr.worst)")
+                        Text(Fmt.measurement(attr.worst))
                             .frame(width: 55, alignment: .trailing)
                             .foregroundStyle(Theme.text)
                             .monospacedDigit()
 
-                        Text("\(attr.threshold)")
+                        Text(Fmt.measurement(attr.threshold))
                             .frame(width: 55, alignment: .trailing)
                             .foregroundStyle(Theme.dim)
                             .monospacedDigit()
@@ -726,10 +697,10 @@ public struct SMARTInspectorView: View {
                             Spacer()
                             Text(attr.status.uppercased())
                                 .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(attr.status == "normal" ? Theme.accent : Theme.danger)
+                                .foregroundStyle(attr.status == "critical" ? Theme.danger : Theme.text)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background((attr.status == "normal" ? Theme.accent : Theme.danger).opacity(0.12))
+                                .background((attr.status == "critical" ? Theme.danger : Theme.text).opacity(0.12))
                                 .clipShape(Capsule())
                             Spacer()
                         }
@@ -811,19 +782,19 @@ public struct SMARTInspectorView: View {
         Firmware           : \(drive.firmwareVersion)
         Disk Size          : \(drive.sizeFormatted)
         Interface          : \(drive.protocolName)
-        Health Status      : \(drive.healthStatus) (\(drive.healthPercent)%)
-        Temperature        : \(drive.temperatureC) C / \(drive.temperatureF) F
-        Total Host Writes  : \(String(format: "%.1f TBW", drive.tbwWritten))
-        Total Host Reads   : \(String(format: "%.1f TB", drive.tbwRead))
-        Power On Hours     : \(drive.powerOnHours) hours
-        Power On Count     : \(drive.powerCycleCount) times
-        Unsafe Shutdowns   : \(drive.unsafeShutdowns)
+        Health Status      : \(drive.healthStatus) (\(drive.healthText))
+        Temperature        : \(drive.temperatureText)
+        Total Host Writes  : \(Fmt.terabytes(drive.tbwWritten))
+        Total Host Reads   : \(Fmt.terabytes(drive.tbwRead))
+        Power On Hours     : \(Fmt.measurement(drive.powerOnHours, " hours"))
+        Power On Count     : \(Fmt.measurement(drive.powerCycleCount, " times"))
+        Unsafe Shutdowns   : \(Fmt.measurement(drive.unsafeShutdowns, ""))
 
         -- S.M.A.R.T. Attributes ---------------------------------------------------
         ID Attribute Name                       Current Worst Thresh Raw Values
         """
         for a in drive.attributes {
-            report += String(format: "\n%02d %-36s %7d %5d %6d %s", a.id, (a.name as NSString).utf8String ?? "", a.current, a.worst, a.threshold, (a.rawHex as NSString).utf8String ?? "")
+            report += "\n\(a.id)  \(a.name)  \(Fmt.measurement(a.current))  \(Fmt.measurement(a.worst))  \(Fmt.measurement(a.threshold))  \(a.rawHex)"
         }
         report += "\n----------------------------------------------------------------------------\n"
         return report
@@ -855,7 +826,8 @@ public struct SMARTInspectorView: View {
             if asJSON {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                content = (try? String(data: encoder.encode(drive), encoding: .utf8)) ?? generateCrystalDiskInfoReport(drive: drive)
+                guard let data = try? encoder.encode(drive), let json = String(data: data, encoding: .utf8) else { return }
+                content = json
             } else {
                 content = generateCrystalDiskInfoReport(drive: drive)
             }
@@ -867,35 +839,16 @@ public struct SMARTInspectorView: View {
         switch status.uppercased() {
         case "GOOD": return Theme.accent
         case "CAUTION": return Theme.warning
-        default: return Theme.danger
+        case "BAD": return Theme.danger
+        default: return Theme.dim
         }
     }
 
-    private func tempColor(_ temp: Int) -> Color {
+    private func tempColor(_ temp: Int?) -> Color {
+        guard let temp else { return Theme.dim }
         if temp < 50 { return Theme.accent }
         if temp < 65 { return Theme.warning }
         return Theme.danger
-    }
-}
-
-private struct FeaturePill: View {
-    let title: String
-    let status: String
-    let isGood: Bool
-
-    var body: some View {
-        VStack(spacing: 2) {
-            Text(title)
-                .font(.system(size: 9))
-                .foregroundStyle(Theme.dim)
-            Text(status)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(isGood ? Theme.accent : Theme.danger)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .background(Color.white.opacity(0.02))
-        .cornerRadius(6)
     }
 }
 

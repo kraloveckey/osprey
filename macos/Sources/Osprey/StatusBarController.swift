@@ -43,7 +43,7 @@ final class StatusBarController: NSObject {
         guard let button = item.button else { return }
         button.target = self
         button.action = #selector(click(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.sendAction(on: item === options ? [.leftMouseUp, .rightMouseUp] : [.leftMouseDown, .rightMouseUp])
         button.toolTip = nil
         button.setAccessibilityLabel(name)
     }
@@ -233,7 +233,7 @@ final class StatusBarController: NSObject {
         }
         let drives = store.smart.map { $0.drives.isEmpty ? [$0.primaryDrive].compactMap { $0 } : $0.drives } ?? []
         for drive in drives.sorted(by: { $0.model < $1.model }) {
-            action("\(drive.model): \(drive.healthStatus) \(drive.healthPercent)% · \(drive.temperatureC)°C", symbol: "internaldrive") {
+            action("\(drive.model): \(drive.healthStatus) \(drive.healthText) · \(drive.temperatureText)", symbol: "internaldrive") {
                 self.open("smart-inspector")
                 DispatchQueue.main.async { NotificationCenter.default.post(name: .init("SelectSMARTDrive"), object: drive.diskId) }
             }
@@ -332,6 +332,7 @@ final class StatusBarController: NSObject {
                 if loginEnabled() { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
             } catch { NSAlert(error: error).runModal() }
         })
+        toggle(menu, "Hide widget IP addresses", W.privacyMaskKey, false)
         let metrics = submenu(menu, "Menu bar metrics")
         toggle(metrics, "CPU", W.menuBarShowCPUKey, W.defaultMenuBarShowCPU)
         toggle(metrics, "CPU temperature", W.menuBarShowTempKey, W.defaultMenuBarShowTemp)

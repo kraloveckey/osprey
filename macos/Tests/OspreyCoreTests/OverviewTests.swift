@@ -21,9 +21,28 @@ final class OverviewTests: XCTestCase {
         let button = NSView(frame: NSRect(x: 20, y: 90, width: 40, height: 24))
         widget.contentView?.addSubview(button)
         XCTAssertFalse(OverviewPopover.isOutside(content, at: .zero, content: content, anchor: button))
-        XCTAssertFalse(OverviewPopover.isOutside(widget, at: NSPoint(x: 32, y: 98), content: content, anchor: button))
-        XCTAssertTrue(OverviewPopover.isOutside(widget, at: NSPoint(x: 32, y: 15), content: content, anchor: button))
+        XCTAssertFalse(OverviewPopover.isOutside(widget, at: widget.convertPoint(toScreen: NSPoint(x: 32, y: 98)), content: content, anchor: button))
+        XCTAssertTrue(OverviewPopover.isOutside(widget, at: widget.convertPoint(toScreen: NSPoint(x: 32, y: 15)), content: content, anchor: button))
         XCTAssertTrue(OverviewPopover.isOutside(nil, at: .zero, content: content, anchor: button))
+    }
+
+    @MainActor
+    func testMenuBarPressReachesTheOpenButtonsToggle() {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 320, y: 125, width: 120, height: 28),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let proxy = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        let button = NSStatusBarButton(frame: NSRect(x: 12, y: 2, width: 46, height: 24))
+        window.contentView?.addSubview(button)
+        let inside = window.convertPoint(toScreen: NSPoint(x: 32, y: 12))
+        let adjacent = window.convertPoint(toScreen: NSPoint(x: 75, y: 12))
+        for delivery in [window, proxy, nil] {
+            XCTAssertFalse(OverviewPopover.isOutside(delivery, at: inside, content: nil, anchor: button))
+            XCTAssertTrue(OverviewPopover.isOutside(delivery, at: adjacent, content: nil, anchor: button))
+        }
+        let widget = NSButton(frame: button.frame)
+        window.contentView?.addSubview(widget)
+        XCTAssertTrue(OverviewPopover.isOutside(nil, at: inside, content: nil, anchor: widget))
     }
 
     @MainActor
@@ -77,6 +96,70 @@ final class OverviewTests: XCTestCase {
         session.record(["a": .init(incoming: 10_000)], at: 16)
         XCTAssertFalse(session.hasRates)
         XCTAssertEqual(session.stats.total.incoming, 53)
+    }
+
+    func testWidgetUsesPrimaryServiceAddressAndKeepsSeparateWiFiAddress() {
+        let wifi = InterfaceDetails(id: "en3", active: true, addresses: ["192.0.2.30", "192.0.2.31"], symbol: "wifi")
+        let vpn = InterfaceDetails(id: "utun2", active: true, addresses: ["2001:db8::1", "198.51.100.7"])
+        let service: [String: Any] = ["InterfaceName": "en3", "Addresses": ["192.0.2.31"], "SubnetMasks": ["255.255.255.0"]]
+        let route = NetworkCollector.routeInfo(name: "en3", ipv4: true, global: ["Router": "192.0.2.1"],
+                                               service: service, interfaces: [wifi, vpn])
+        XCTAssertEqual(route.interfaceLabel, "Wi-Fi · en3")
+        XCTAssertEqual(route.localIP, "192.0.2.31")
+        XCTAssertEqual(route.router, "192.0.2.1")
+        XCTAssertEqual(route.subnetMask, "255.255.255.0")
+        XCTAssertNil(route.wifiIP)
+        for ipv4 in [true, false] {
+            let overlay = NetworkCollector.routeInfo(name: "utun2", ipv4: ipv4, global: [:], service: service, interfaces: [wifi, vpn])
+            XCTAssertEqual(overlay.localIP, ipv4 ? "198.51.100.7" : "2001:db8::1")
+            XCTAssertEqual(overlay.wifiIP, "192.0.2.30")
+            XCTAssertNil(overlay.router)
+            XCTAssertNil(overlay.subnetMask)
+        }
+        XCTAssertEqual(NetworkInfo.addressText(route.localIP, masked: false), "192.0.2.31")
+        XCTAssertEqual(NetworkInfo.addressText(route.localIP, masked: true), "Hidden")
+        XCTAssertEqual(NetworkInfo.addressText(nil, masked: true), "Unavailable")
+        XCTAssertEqual(Fmt.networkRate(512), "512 B/s")
+        XCTAssertEqual(Fmt.networkBytes(0), "0 B")
+    }
+
+    func testMissingAndZeroDiagnosticReadings() throws {
+        let missing = SMARTCollector.drive(diskId: "disk7", internalDrive: false, info: [:], json: [:], partitions: [])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(missing)) as? [String: Any])
+        XCTAssertTrue(json["temperatureC"] is NSNull)
+        XCTAssertTrue(json["healthPercent"] is NSNull)
+        XCTAssertEqual(missing.healthStatus, "Unavailable")
+        XCTAssertTrue(missing.partitions.isEmpty)
+        let drive = SMARTCollector.drive(diskId: "disk1", internalDrive: true, info: [:], json: [
+            "smart_status": ["passed": true],
+            "nvme_smart_health_information_log": ["percentage_used": 0, "temperature": 36, "power_cycles": 0, "data_units_read": 2]
+        ], partitions: [])
+        XCTAssertEqual(drive.healthPercent, 100)
+        XCTAssertEqual(drive.temperatureC, 36)
+        XCTAssertEqual(drive.powerCycleCount, 0)
+        XCTAssertEqual(drive.dataUnitsReadBytes, 1_024_000)
+        XCTAssertNil(drive.dataUnitsWrittenBytes)
+        let battery = try XCTUnwrap(JSONSerialization.jsonObject(with: BatteryReport.json(nil)) as? [String: Any])
+        XCTAssertTrue(battery["cycleCount"] is NSNull)
+        XCTAssertTrue(battery["levelPercent"] is NSNull)
+        XCTAssertTrue(battery["isCharging"] is NSNull)
+    }
+
+    @MainActor
+    func testDiskBenchmarkOnlyPublishesCompletedIO() async throws {
+        let benchmark = DiskBenchmark()
+        XCTAssertNil(benchmark.result)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await benchmark.runBenchmark(testSizeMB: 1, targetDirectory: directory)
+        let result = try XCTUnwrap(benchmark.result)
+        XCTAssertGreaterThan(result.seqReadMBps, 0)
+        XCTAssertGreaterThan(result.rnd4kWriteIOPS, 0)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        await benchmark.runBenchmark(testSizeMB: 1, targetDirectory: directory.appendingPathComponent("missing"))
+        XCTAssertNil(benchmark.result)
+        XCTAssertEqual(benchmark.currentPhase, "Test failed")
     }
 
     func testCPUStateBreakdownAndTickRollover() {

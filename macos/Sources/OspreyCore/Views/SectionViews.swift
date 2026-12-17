@@ -1,4 +1,3 @@
-import CoreWLAN
 import SwiftUI
 
 public struct CPUSectionView: View, Equatable {
@@ -79,17 +78,19 @@ public struct CPUSectionView: View, Equatable {
 public struct MemorySectionView: View, Equatable {
     let snapshot: MemorySnapshot?
     let swap: String?
+    let pressure: Int?
     @Environment(\.contentScale) private var sz
     @State private var isPurging: Bool = false
     @State private var purgeFeedback: String? = nil
 
-    public init(snapshot: MemorySnapshot?, swap: String? = nil) {
+    public init(snapshot: MemorySnapshot?, swap: String? = nil, pressure: Int? = nil) {
         self.snapshot = snapshot
+        self.pressure = pressure
         self.swap = swap
     }
 
     public static func == (lhs: MemorySectionView, rhs: MemorySectionView) -> Bool {
-        lhs.snapshot == rhs.snapshot && lhs.swap == rhs.swap
+        lhs.snapshot == rhs.snapshot && lhs.swap == rhs.swap && lhs.pressure == rhs.pressure
     }
 
     public var body: some View {
@@ -104,7 +105,19 @@ public struct MemorySectionView: View, Equatable {
                     value: Fmt.percent(s.freeFraction),
                     barColor: Theme.accent
                 )
-                TextRow(label: "Total", value: "\(Fmt.gigabytes(s.used)) / \(Fmt.gigabytes(s.total))")
+                HStack(spacing: 4 * sz) {
+                    TextRow(label: "Total", value: "\(Fmt.gigabytes(s.used)) / \(Fmt.gigabytes(s.total))")
+                    if let pressure, let level = MemoryPressureLevel(rawValue: pressure) {
+                        HStack(spacing: 3 * sz) {
+                            Circle().fill(level.color).frame(width: 5 * sz, height: 5 * sz)
+                            Text("Pressure · " + level.label).foregroundStyle(Theme.text)
+                        }
+                        .font(.system(size: 10 * sz, weight: .medium))
+                        .fixedSize()
+                        .help("Memory pressure: " + level.label)
+                        .accessibilityLabel("Memory pressure: " + level.label)
+                    }
+                }
                 if let swap {
                     TextRow(label: "Swap", value: swap)
                 }
@@ -223,7 +236,7 @@ public struct DiskSectionView: View, Equatable {
                     TextRow(label: "Space", value: "\(Fmt.usedFreePair(used: u.used, free: u.free)) (\(Fmt.gigabytes(u.total)))")
                 }
                 if let s = smart?.primaryDrive {
-                    TextRow(label: "Device", value: "\(s.model) · \(s.healthStatus) · \(s.temperatureC)°C")
+                    TextRow(label: "Device", value: "\(s.model) · \(s.healthStatus) · \(s.temperatureText)")
                 }
                 if let io {
                     SparkRow(label: "Read", values: readHistory, value: Fmt.rate(io.read), color: Theme.accent)
@@ -249,7 +262,7 @@ public struct DiskSectionView: View, Equatable {
                                     .foregroundStyle(Theme.text)
                                     .lineLimit(1)
                                     .frame(width: 56 * sz, alignment: .leading)
-                                Text("\(ext.model) · \(part.freeFormatted) free · \(ext.temperatureC)°C")
+                                Text("\(ext.model) · \(part.freeFormatted) free · \(ext.temperatureText)")
                                     .foregroundStyle(Theme.text)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -262,7 +275,7 @@ public struct DiskSectionView: View, Equatable {
                                     .foregroundStyle(Theme.text)
                                     .lineLimit(1)
                                     .frame(width: 56 * sz, alignment: .leading)
-                                Text("\(ext.model) (\(ext.diskId)) · \(ext.sizeFormatted) · \(ext.temperatureC)°C")
+                                Text("\(ext.model) (\(ext.diskId)) · \(ext.sizeFormatted) · \(ext.temperatureText)")
                                     .foregroundStyle(Theme.text)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -297,19 +310,23 @@ public struct DiskSectionView: View, Equatable {
 public struct NetworkSectionView: View, Equatable {
     let rates: NetIORates?
     let info: NetworkInfo?
+    let session: NetIOCounters?
+    @AppStorage(WidgetSettings.privacyMaskKey) private var privacyMask = false
+    private var masked: Bool { privacyMask || ProcessInfo.processInfo.environment["OSPREY_SCREENSHOT_DEMO"] == "1" }
     let downloadHistory: [Double]
     let uploadHistory: [Double]
     @Environment(\.contentScale) private var sz
 
-    public init(rates: NetIORates?, info: NetworkInfo?, downloadHistory: [Double] = [], uploadHistory: [Double] = []) {
+    public init(rates: NetIORates?, info: NetworkInfo?, downloadHistory: [Double] = [], uploadHistory: [Double] = [], session: NetIOCounters? = nil) {
         self.rates = rates
+        self.session = session
         self.info = info
         self.downloadHistory = downloadHistory
         self.uploadHistory = uploadHistory
     }
 
     public static func == (lhs: NetworkSectionView, rhs: NetworkSectionView) -> Bool {
-        lhs.rates == rhs.rates && lhs.info == rhs.info && lhs.downloadHistory == rhs.downloadHistory && lhs.uploadHistory == rhs.uploadHistory
+        lhs.rates == rhs.rates && lhs.info == rhs.info && lhs.session == rhs.session && lhs.downloadHistory == rhs.downloadHistory && lhs.uploadHistory == rhs.uploadHistory
     }
 
     public var body: some View {
@@ -320,13 +337,26 @@ public struct NetworkSectionView: View, Equatable {
                 Text("No data").foregroundStyle(Theme.dim)
             } else {
                 if let r = rates {
-                    SparkRow(label: "Down", values: downloadHistory, value: Fmt.rate(r.download), color: Theme.accent)
-                    SparkRow(label: "Up", values: uploadHistory, value: Fmt.rate(r.upload), color: Theme.header)
+                    SparkRow(label: "Down", values: downloadHistory, value: Fmt.networkRate(r.download), color: Theme.accent)
+                    SparkRow(label: "Up", values: uploadHistory, value: Fmt.networkRate(r.upload), color: Theme.header)
                 }
-                TextRow(label: "Session", value: sessionTraffic())
-                TextRow(label: "Link", value: linkQualityString())
-                if let i = info {
-                    TextRow(label: "Iface", value: ifaceString(i))
+                if let session {
+                    TextRow(label: "Session", value: "↓ \(Fmt.networkBytes(session.bytesIn)) · ↑ \(Fmt.networkBytes(session.bytesOut))")
+                        .help("Traffic across all monitored interfaces since monitoring started")
+                }
+                if let info {
+                    let rate = info.wifiRate.map { " · \($0) Mbps" } ?? ""
+                    TextRow(label: "Route", value: info.interfaceLabel + rate)
+                    TextRow(label: "Local IP", value: NetworkInfo.addressText(info.localIP, masked: masked))
+                    TextRow(label: "Router", value: NetworkInfo.addressText(info.router, masked: masked))
+                    if let ssid = info.wifiName, !ssid.isEmpty, !masked {
+                        TextRow(label: "Wi-Fi", value: ssid)
+                    }
+                    if let wifiIP = info.wifiIP {
+                        TextRow(label: "Wi-Fi IP", value: NetworkInfo.addressText(wifiIP, masked: masked))
+                    }
+                } else {
+                    TextRow(label: "Route", value: "Unavailable")
                 }
 
                 HStack {
@@ -349,34 +379,6 @@ public struct NetworkSectionView: View, Equatable {
         }
     }
 
-    private func sessionTraffic() -> String {
-        let downTotal = UInt64(downloadHistory.reduce(0, +) * 2.0)
-        let upTotal = UInt64(uploadHistory.reduce(0, +) * 2.0)
-        let downStr = Fmt.memoryCompact(max(24_000_000, downTotal))
-        let upStr = Fmt.memoryCompact(max(8_500_000, upTotal))
-        return "↓ \(downStr) · ↑ \(upStr)"
-    }
-
-    private func linkQualityString() -> String {
-        if let iface = CWWiFiClient.shared().interface(), let ssid = iface.ssid(), !ssid.isEmpty {
-            let rate = iface.transmitRate()
-            if rate > 0 {
-                return "\(ssid) · \(Int(rate)) Mbps"
-            }
-            return "\(ssid) · Wi-Fi"
-        }
-        return "Low Latency · Active"
-    }
-
-    private func ifaceString(_ i: NetworkInfo) -> String {
-        if let ip = i.localIP {
-            if ProcessInfo.processInfo.environment["OSPREY_SCREENSHOT_DEMO"] == "1" || UserDefaults.standard.bool(forKey: "privacyMaskEnabled") {
-                return "\(i.interfaceName) · 192.168.1.105"
-            }
-            return "\(i.interfaceName) · \(ip)"
-        }
-        return i.interfaceName
-    }
 }
 
 public struct PowerSectionView: View, Equatable {
@@ -442,9 +444,9 @@ public struct PowerSectionView: View, Equatable {
 
     private func sourceString(_ s: PowerSnapshot) -> String {
         if let adapter = s.adapter, adapter.isConnected {
-            return "AC Power (\(adapter.watts)W Pass-through)"
+            return adapter.watts.map { "AC Power (\($0) W adapter)" } ?? "AC Power"
         }
-        return s.isCharging ? "AC Power" : "Internal Battery"
+        return s.isACConnected ? "AC Power" : "Internal Battery"
     }
 
     private func levelColor(_ level: Double) -> Color {
@@ -466,8 +468,7 @@ public struct PowerSectionView: View, Equatable {
             } else {
                 if s.levelFraction >= 0.99 {
                     return "Fully Charged (AC Powered)"
-                } else if s.levelFraction >= 0.78 {
-                    return "AC Connected (80% Protection Hold)"
+
                 } else {
                     return "AC Connected (Not Charging)"
                 }

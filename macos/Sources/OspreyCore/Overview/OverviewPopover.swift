@@ -4,7 +4,7 @@ import SwiftUI
 /// Widget and status-bar anchors share one inspector and one set of event monitors.
 @MainActor public final class OverviewPopover: NSObject, NSPopoverDelegate {
     public static let shared = OverviewPopover()
-    private let panel = NSPopover()
+    private var panel: NSPopover?
     private weak var anchor: NSView?
     private var selected: OverviewResource?
     private var monitors: [Any] = []
@@ -13,26 +13,35 @@ import SwiftUI
 
     public func toggle(_ resource: OverviewResource, store: MetricsStore, from view: NSView,
                        rect: NSRect, edge: NSRectEdge) {
-        let same = panel.isShown && anchor === view && selected == resource
+        if panel != nil, anchor === view, selected == resource {
+            close()
+            return
+        }
+        guard let window = view.window, let screen = window.screen ?? NSScreen.main else { return }
+        // Retire the old panel immediately when switching between metrics.
+        panel?.animates = false
         close()
-        guard !same, let window = view.window, let screen = window.screen ?? NSScreen.main else { return }
+        let panel = NSPopover()
+        self.panel = panel
         anchor = view
         selected = resource
         panel.behavior = .applicationDefined
-        panel.animates = false
+        panel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.delegate = self
         let placement = Self.placement(anchor: window.convertToScreen(view.convert(rect, to: nil)),
                                        screen: screen.visibleFrame, preferred: edge)
         let size = placement.size
         let controller = NSHostingController(rootView:
-            ResourceOverview(store: store, initial: resource, onClose: { [weak self] in self?.close() })
+            ResourceOverview(store: store, initial: resource, onClose: { [weak self, weak panel] in
+                if let self, let panel, self.panel === panel { self.close() }
+            })
                 .frame(width: size.width)
-                .onPreferenceChange(ThermalPanelHeight.self) { [weak self, weak view] height in
+                .onPreferenceChange(ThermalPanelHeight.self) { [weak self, weak panel] height in
                     DispatchQueue.main.async {
-                        guard let self, let view, self.anchor === view, self.panel.isShown else { return }
+                        guard let panel, self?.panel === panel, panel.isShown else { return }
                         let target = height > 0 ? min(size.height, ceil(height) + 2) : size.height
-                        if abs(self.panel.contentSize.height - target) > 0.5 {
-                            self.panel.contentSize = CGSize(width: size.width, height: target)
+                        if abs(panel.contentSize.height - target) > 0.5 {
+                            panel.contentSize = CGSize(width: size.width, height: target)
                         }
                     }
                 })
@@ -56,13 +65,16 @@ import SwiftUI
             guard let self, self.menuDepth == 0 else { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53 { self.close(); return nil }
-            } else if Self.isOutside(event.window, at: event.locationInWindow, content: self.panel.contentViewController?.view.window, anchor: self.anchor) {
-                self.close()
+            } else {
+                let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+                self.dismissIfOutside(event.window, at: point)
             }
             return event
         }) { monitors.append(local) }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown],
-                                                           handler: { [weak self] _ in self?.close() }) {
+                                                           handler: { [weak self] _ in
+            self?.dismissIfOutside(nil, at: NSEvent.mouseLocation)
+        }) {
             monitors.append(global)
         }
     }
@@ -91,10 +103,19 @@ import SwiftUI
         return best.size == .zero ? (preferred, target) : best
     }
 
-    static func isOutside(_ eventWindow: NSWindow?, at point: NSPoint, content: NSWindow?, anchor: NSView?) -> Bool {
+    private func dismissIfOutside(_ eventWindow: NSWindow?, at screenPoint: NSPoint) {
+        if Self.isOutside(eventWindow, at: screenPoint, content: panel?.contentViewController?.view.window, anchor: anchor) {
+            close()
+        }
+    }
+
+    static func isOutside(_ eventWindow: NSWindow?, at screenPoint: NSPoint, content: NSWindow?, anchor: NSView?) -> Bool {
         if let content, eventWindow === content { return false }
-        guard let anchor, let window = anchor.window, window === eventWindow else { return true }
-        return !anchor.bounds.contains(anchor.convert(point, from: nil))
+        guard let anchor, let window = anchor.window else { return true }
+        // The system menu bar can deliver the press through another window or the global monitor.
+        // Leave the current button's press to its own action so it toggles exactly once.
+        guard eventWindow === window || anchor is NSStatusBarButton else { return true }
+        return !window.convertToScreen(anchor.convert(anchor.bounds, to: nil)).contains(screenPoint)
     }
 
     public func close(ifAnchoredIn window: NSWindow) {
@@ -102,9 +123,15 @@ import SwiftUI
     }
 
     public func close() {
+        guard let panel else { return }
+        clearPresentation()
+        // AppKit keeps the closing content visible during the native transition.
         if panel.isShown { panel.close() }
+    }
+
+    private func clearPresentation() {
         removeMonitors()
-        panel.contentViewController = nil
+        panel = nil
         anchor = nil
         selected = nil
     }
@@ -118,12 +145,8 @@ import SwiftUI
     }
 
     public func popoverDidClose(_ notification: Notification) {
-        if !panel.isShown {
-            removeMonitors()
-            panel.contentViewController = nil
-            anchor = nil
-            selected = nil
-        }
+        guard let closed = notification.object as? NSPopover, panel === closed else { return }
+        clearPresentation()
     }
 }
 

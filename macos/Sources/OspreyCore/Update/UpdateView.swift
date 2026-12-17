@@ -70,6 +70,14 @@ public struct UpdateView: View {
             Text("Current: v\(CoreInfo.version)")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.dim)
+
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }
+                .controlSize(.small)
+                .help(Bundle.main.bundleURL.path)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)

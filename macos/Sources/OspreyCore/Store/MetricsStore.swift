@@ -2,6 +2,7 @@ import DiskArbitration
 import Foundation
 import IOKit.ps
 import Observation
+import SystemConfiguration
 
 /// Central snapshot store. Polls collectors on timers at different frequencies
 /// and publishes the results for SwiftUI.
@@ -67,6 +68,7 @@ public final class MetricsStore {
     @ObservationIgnored private var timers: [Timer] = []
     @ObservationIgnored private var powerWatcherSource: CFRunLoopSource?
     @ObservationIgnored private var powerStateObserver: AnyObject?
+    @ObservationIgnored private var networkStore: SCDynamicStore?
     @ObservationIgnored private var daSession: DASession?
     @ObservationIgnored private var isSamplingSMART = false
     @ObservationIgnored private var needsResampleSMART = false
@@ -75,6 +77,7 @@ public final class MetricsStore {
     public init() {}
 
     deinit {
+        if let networkStore { SCDynamicStoreSetDispatchQueue(networkStore, nil) }
         timers.forEach { $0.invalidate() }
         if let powerWatcherSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), powerWatcherSource, .commonModes)
@@ -166,6 +169,20 @@ public final class MetricsStore {
     }
 
     private func startHardwareWatchers() {
+        var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                            retain: nil, release: nil, copyDescription: nil)
+        if let store = SCDynamicStoreCreate(nil, "osprey.routes" as CFString, { _, _, context in
+            guard let context else { return }
+            let owner = Unmanaged<MetricsStore>.fromOpaque(context).takeUnretainedValue()
+            Task { @MainActor [weak owner] in owner?.refreshNetworkInfo() }
+        }, &context) {
+            let patterns = ["State:/Network/Global/IPv[46]", "State:/Network/Service/[^/]+/IPv[46]"]
+            if SCDynamicStoreSetNotificationKeys(store, nil, patterns as CFArray),
+               SCDynamicStoreSetDispatchQueue(store, .main) {
+                networkStore = store
+            }
+        }
+
         // 1. Instant Power Connect/Disconnect Watcher
         let powerSource = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
@@ -221,14 +238,17 @@ public final class MetricsStore {
         guard let current = smart else { return }
         let cleanId = diskId.replacingOccurrences(of: "/dev/", with: "")
         let filtered = current.drives.filter { drive in
-            drive.diskId != cleanId && !cleanId.hasPrefix(drive.diskId) && !drive.diskId.hasPrefix(cleanId)
+            drive.diskId != cleanId
         }
         if filtered.count != current.drives.count {
             smart = SMARTSnapshot(
                 drives: filtered,
-                primaryDrive: current.primaryDrive,
-                highestTempC: filtered.map { $0.temperatureC }.max() ?? 30,
-                isOverheating: current.isOverheating
+                primaryDrive: filtered.first(where: { $0.isInternal }),
+                highestTempC: filtered.compactMap(\.temperatureC).max(),
+                isOverheating: filtered.contains { drive in
+                    let threshold = UserDefaults.standard.object(forKey: WidgetSettings.diskTempThresholdKey) as? Double ?? WidgetSettings.defaultDiskTempThreshold
+                    return drive.temperatureC.map { Double($0) >= threshold } ?? false
+                }
             )
         }
     }
@@ -246,6 +266,8 @@ public final class MetricsStore {
             NotificationCenter.default.removeObserver(powerStateObserver)
             self.powerStateObserver = nil
         }
+        if let networkStore { SCDynamicStoreSetDispatchQueue(networkStore, nil) }
+        networkStore = nil
         self.daSession = nil
     }
 
@@ -358,9 +380,13 @@ public final class MetricsStore {
         if thermalHistory.count > 30 { thermalHistory.removeFirst() }
         thermalState = ProcessInfo.processInfo.thermalState
         stressSession?.recordTemperature(cpuTemperature)
-        networkInfo = networkCollector.info()
-        interfaces = networkCollector.interfaces()
+        refreshNetworkInfo()
         systemInfo = systemInfoCollector.sample()
+    }
+
+    private func refreshNetworkInfo() {
+        interfaces = networkCollector.interfaces()
+        networkInfo = networkCollector.info(interfaces: interfaces)
     }
 
     private func pollAdvisory() {

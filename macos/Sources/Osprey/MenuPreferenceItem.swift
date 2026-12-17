@@ -73,8 +73,8 @@ private final class PreferenceButton: NSButton {
         if isChecked {
             let mark = "✓" as NSString
             let style: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-                .foregroundColor: highlighted ? NSColor.selectedMenuItemTextColor : .controlAccentColor
+                .font: NSFont.systemFont(ofSize: 13, weight: .bold),
+                .foregroundColor: textColor
             ]
             let size = mark.size(withAttributes: style)
             mark.draw(at: NSPoint(x: bounds.maxX - trailingInset - (markWidth + size.width) / 2,

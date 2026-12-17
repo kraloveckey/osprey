@@ -48,6 +48,26 @@ public enum Fmt {
         rateNumber(bytesPerSecond) + " MB/s"
     }
 
+    static func measurement<T: BinaryInteger>(_ value: T?, _ unit: String = "") -> String {
+        value.map { String($0) + unit } ?? "Unavailable"
+    }
+
+    static func terabytes(_ value: Double?) -> String {
+        value.map { String(format: "%.1f TB", $0) } ?? "Unavailable"
+    }
+
+    static func networkBytes(_ bytes: UInt64) -> String {
+        if bytes < 1024 { return "\(bytes) B" }
+        if bytes < 1_048_576 { return String(format: "%.1f KB", Double(bytes) / 1024) }
+        return storageSize(bytes)
+    }
+
+    static func networkRate(_ bytesPerSecond: Double) -> String {
+        let rounded = max(0, bytesPerSecond.rounded())
+        guard rounded.isFinite, rounded < Double(UInt64.max) else { return "Unavailable" }
+        return networkBytes(UInt64(rounded)) + "/s"
+    }
+
     /// Compact throughput for the tight menu bar column: "0.5M", "150M" (MB/s).
     public static func rateCompact(_ bytesPerSecond: Double) -> String {
         rateNumber(bytesPerSecond) + "M"

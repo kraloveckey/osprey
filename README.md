@@ -15,6 +15,8 @@
 
 ## Visual Interface Tour
 
+The images below show earlier releases. In 1.2.0, unavailable sensor readings are marked in the inspectors and disk benchmark results appear after a completed run.
+
 ### 1. Multi-Section Desktop Floating HUD
 Features live vitals, CPU core loads, memory breakdown with Swap tracking, SMART status, battery condition, network rates, and top 5 processes:
 <p align="center">
@@ -22,19 +24,19 @@ Features live vitals, CPU core loads, memory breakdown with Swap tracking, SMART
 </p>
 
 ### 2. Storage S.M.A.R.T. Inspector
-Deep NVMe & ATA health diagnostics, raw hexadecimal registers, APFS container mapping, and controller capabilities:
+Reported NVMe and ATA health attributes, raw counter values and mounted partitions associated with the selected drive:
 <p align="center">
   <img src="docs/assets/smart-inspector.png" width="680" alt="Osprey S.M.A.R.T. Inspector">
 </p>
 
 ### 3. Battery & Real-Time Power Flow Inspector
-Net instant power draw in Watts, pack voltage (mV), amperage load (mA), lifetime cycle count, health degradation, OEM adapter & cable authentication, Low Power Mode state, and text/JSON diagnostic report export:
+Net instant power draw in Watts, pack voltage (mV), amperage load (mA), lifetime cycle count, battery health, reported adapter name and power rating, Low Power Mode state, and text/JSON diagnostic report export:
 <p align="center">
   <img src="docs/assets/battery-inspector.png" width="680" alt="Osprey Battery & Power Flow Inspector">
 </p>
 
 ### 4. Hardware Thermal Sensors & Cooling Architecture
-Per-core silicon junction thermistors (P-cores, E-cores, GPU cluster, Apple Neural Engine, SoC die, SSD NAND, battery), Left/Right Turbofans tachometers (RPM and % load), and macOS Dynamic Thermal Policy:
+Available CPU, GPU, battery and primary drive temperatures, SMC fan speeds and macOS thermal state:
 <p align="center">
   <img src="docs/assets/thermal-inspector.png" width="680" alt="Osprey Thermal Sensors & Cooling">
 </p>
@@ -151,13 +153,13 @@ Open **Stress Tests…** from the menu bar. Click **Run** beside a CPU group or 
 - **Power & Real-Time Energy Flow**:
   - Charge level %, health percentage, state (Charging, Discharging, AC Idle), lifetime cycle count, pack voltage (mV), and battery temperature.
   - Real-time instant wattage calculation: (Voltage * Amperage) / 1,000,000 for precise live energy draw in Watts.
-  - Low Power Mode detection and OEM Apple vs Third-Party charger/cable authentication.
+  - Low Power Mode detection and reported charging adapter details.
   - Text and JSON battery report exporter.
 - **Hardware Thermal Matrix & Fan Tachometers**:
-  - Silicon junction thermistors (P-cores, E-cores, GPU, Neural Engine, SoC, NAND flash, battery, chassis).
-  - Left & Right Turbofans tachometers (RPM, % load, 1200-5800 RPM scale) on active cooling Macs, and silent passive dissipation mode on MacBook Air.
+  - Available CPU, GPU, battery and primary drive temperature readings.
+  - Fan count and actual RPM on Macs that expose SMC fan keys.
 - **Network I/O & Active Sockets Inspector**:
-  - Active primary network interface detection, local IP address, live download & upload transfer rates.
+  - The desktop widget shows the primary route, local IP, router and a separate Wi-Fi IP when another interface carries the default route. Rates and session totals cover all monitored interfaces. Settings > Hide widget IP addresses masks the addresses and Wi-Fi name.
   - Active network connections and listening sockets monitor with search, state filters, and 1-click process termination.
 - **Usage History & Telemetry Export**:
   - Retrospective 1h/6h/24h usage scrubber for CPU, memory, and top processes.

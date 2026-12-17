@@ -22,13 +22,32 @@ public struct NetIORates: Equatable {
     }
 }
 
-/// Primary network interface name and its IPv4 address.
+/// Addresses and routing details for the primary network service.
 public struct NetworkInfo: Equatable {
     public let interfaceName: String
     public let localIP: String?
 
-    public init(interfaceName: String, localIP: String?) {
+    public let interfaceLabel: String
+    public let router: String?
+    public let subnetMask: String?
+    public let wifiIP: String?
+    public let wifiName: String?
+    public let wifiRate: Int?
+
+    public init(interfaceName: String, localIP: String?, interfaceLabel: String? = nil,
+                router: String? = nil, subnetMask: String? = nil, wifiIP: String? = nil, wifiName: String? = nil, wifiRate: Int? = nil) {
         self.interfaceName = interfaceName
         self.localIP = localIP
+        self.interfaceLabel = interfaceLabel ?? interfaceName
+        self.router = router
+        self.subnetMask = subnetMask
+        self.wifiName = wifiName
+        self.wifiIP = wifiIP
+        self.wifiRate = wifiRate
+    }
+
+    static func addressText(_ address: String?, masked: Bool) -> String {
+        guard let address else { return "Unavailable" }
+        return masked ? "Hidden" : address
     }
 }

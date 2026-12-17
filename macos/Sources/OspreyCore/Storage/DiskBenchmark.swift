@@ -41,6 +41,8 @@ public final class DiskBenchmark: ObservableObject {
 
     public func runBenchmark(testSizeMB: Int = 128, targetDirectory: URL = FileManager.default.temporaryDirectory) async {
         guard !isRunning else { return }
+        guard (1...4096).contains(testSizeMB) else { return }
+        self.result = nil
         self.isRunning = true
         self.progress = 0.0
         self.currentPhase = "Initializing Direct-IO File..."
@@ -51,7 +53,7 @@ public final class DiskBenchmark: ObservableObject {
         self.progress = 0.1
 
         let res = await Task.detached(priority: .userInitiated) { () -> BenchmarkResult? in
-            let fd = open(testFile, O_RDWR | O_CREAT | O_TRUNC, 0o644)
+            let fd = open(testFile, O_RDWR | O_CREAT | O_EXCL, 0o600)
             guard fd >= 0 else { return nil }
             defer {
                 close(fd)
@@ -59,7 +61,7 @@ public final class DiskBenchmark: ObservableObject {
             }
 
             // Disable Darwin OS page cache to benchmark raw storage hardware
-            _ = fcntl(fd, F_NOCACHE, 1)
+            guard fcntl(fd, F_NOCACHE, 1) == 0 else { return nil }
 
             let mb = 1024 * 1024
             let chunkSize = mb
@@ -68,16 +70,16 @@ public final class DiskBenchmark: ObservableObject {
             // Phase 1: Sequential Write
             let tWrite0 = CFAbsoluteTimeGetCurrent()
             for _ in 0..<testSizeMB {
-                _ = write(fd, &buffer, chunkSize)
+                guard write(fd, &buffer, chunkSize) == chunkSize else { return nil }
             }
             let writeDuration = max(0.001, CFAbsoluteTimeGetCurrent() - tWrite0)
             let seqWriteMBps = Double(testSizeMB) / writeDuration
 
             // Phase 2: Sequential Read
-            lseek(fd, 0, SEEK_SET)
+            guard lseek(fd, 0, SEEK_SET) == 0 else { return nil }
             let tRead0 = CFAbsoluteTimeGetCurrent()
             for _ in 0..<testSizeMB {
-                _ = read(fd, &buffer, chunkSize)
+                guard read(fd, &buffer, chunkSize) == chunkSize else { return nil }
             }
             let readDuration = max(0.001, CFAbsoluteTimeGetCurrent() - tRead0)
             let seqReadMBps = Double(testSizeMB) / readDuration
@@ -91,8 +93,8 @@ public final class DiskBenchmark: ObservableObject {
             let tRndW0 = CFAbsoluteTimeGetCurrent()
             for _ in 0..<opCount {
                 let randomBlock = Int.random(in: 0..<totalBlocks)
-                lseek(fd, off_t(randomBlock * blockSize4k), SEEK_SET)
-                _ = write(fd, &buf4k, blockSize4k)
+                guard lseek(fd, off_t(randomBlock * blockSize4k), SEEK_SET) >= 0 else { return nil }
+                guard write(fd, &buf4k, blockSize4k) == blockSize4k else { return nil }
             }
             let rndWDuration = max(0.001, CFAbsoluteTimeGetCurrent() - tRndW0)
             let rnd4kWriteIOPS = Double(opCount) / rndWDuration
@@ -102,8 +104,8 @@ public final class DiskBenchmark: ObservableObject {
             let tRndR0 = CFAbsoluteTimeGetCurrent()
             for _ in 0..<opCount {
                 let randomBlock = Int.random(in: 0..<totalBlocks)
-                lseek(fd, off_t(randomBlock * blockSize4k), SEEK_SET)
-                _ = read(fd, &buf4k, blockSize4k)
+                guard lseek(fd, off_t(randomBlock * blockSize4k), SEEK_SET) >= 0 else { return nil }
+                guard read(fd, &buf4k, blockSize4k) == blockSize4k else { return nil }
             }
             let rndRDuration = max(0.001, CFAbsoluteTimeGetCurrent() - tRndR0)
             let rnd4kReadIOPS = Double(opCount) / rndRDuration
@@ -121,8 +123,8 @@ public final class DiskBenchmark: ObservableObject {
         }.value
 
         self.result = res
-        self.currentPhase = "Completed"
-        self.progress = 1.0
+        self.currentPhase = res == nil ? "Test failed" : "Completed"
+        self.progress = res == nil ? 0 : 1
         self.isRunning = false
     }
 }

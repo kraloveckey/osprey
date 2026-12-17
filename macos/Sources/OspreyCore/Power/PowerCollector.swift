@@ -24,9 +24,9 @@ public struct PowerCollector {
             let desc = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any]
         else { return nil }
 
-        let currentCapacity = desc[kIOPSCurrentCapacityKey] as? Int ?? 0
-        let maxCapacity = desc[kIOPSMaxCapacityKey] as? Int ?? 100
-        let isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
+        guard let currentCapacity = desc[kIOPSCurrentCapacityKey] as? Int, currentCapacity >= 0,
+              let maxCapacity = desc[kIOPSMaxCapacityKey] as? Int, maxCapacity > 0,
+              let isCharging = desc[kIOPSIsChargingKey] as? Bool else { return nil }
         let battery = smartBatteryProperties()
         let isConnected = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue || (battery?["ExternalConnected"] as? Bool == true)
 
@@ -56,8 +56,6 @@ public struct PowerCollector {
                     let amperage = (battery?["InstantAmperage"] as? Int) ?? (battery?["Amperage"] as? Int) ?? 0
                     if amperage > 50 {
                         timeRemaining = Int((Double(remainingChargeMAh) / Double(amperage)) * 60.0)
-                    } else {
-                        timeRemaining = Int((Double(remainingChargeMAh) / 2000.0) * 60.0)
                         isTimeEstimated = true
                     }
                 }
@@ -76,17 +74,8 @@ public struct PowerCollector {
                     let calculated = Int((Double(rawCurrent) / abs(Double(amperage))) * 60.0)
                     if calculated > 0 && calculated < 1440 {
                         timeRemaining = calculated
-                    }
-                } else if let rawCurrent, rawCurrent > 0 {
-                    let baselineMin = Int((Double(rawCurrent) / 380.0) * 60.0)
-                    if baselineMin > 0 && baselineMin < 1440 {
-                        timeRemaining = baselineMin
                         isTimeEstimated = true
                     }
-                } else if currentCapacity > 0 {
-                    let baselineMin = Int((Double(currentCapacity) / 100.0) * 14.0 * 60.0)
-                    timeRemaining = baselineMin
-                    isTimeEstimated = true
                 }
             }
         }
@@ -109,55 +98,11 @@ public struct PowerCollector {
             let details = (battery?["AdapterDetails"] as? [String: Any])
                 ?? ((battery?["AppleRawAdapterDetails"] as? [[String: Any]])?.first)
             reportedAdapterWatts = details?["Watts"] as? Int ?? battery?["Watts"] as? Int
-            let watts = reportedAdapterWatts ?? 60
-            let adapterID = details?["AdapterID"] as? Int ?? 0
-            let descStr = (details?["Description"] as? String) ?? ""
-            let manufacturer = (details?["Manufacturer"] as? String) ?? ""
-            let rawName = (details?["Name"] as? String) ?? ""
-            let serial = (details?["SerialString"] as? String) ?? ""
-            let modelStr = String(describing: details?["Model"] ?? "")
-
-            let isApple = manufacturer.localizedCaseInsensitiveContains("Apple")
-                || rawName.localizedCaseInsensitiveContains("Apple")
-                || descStr.localizedCaseInsensitiveContains("Apple")
-                || serial.uppercased().hasPrefix("C4H")
-                || serial.uppercased().hasPrefix("C4M")
-                || serial.uppercased().hasPrefix("W0")
-                || adapterID == 0x05ac
-                || adapterID == 28675
-                || modelStr.contains("0x7003")
-
-            let finalName: String
-            if !rawName.isEmpty {
-                finalName = rawName.localizedCaseInsensitiveContains("Apple") ? rawName : "Apple \(rawName)"
-            } else if isApple {
-                finalName = "Apple \(watts)W USB-C Power Adapter"
-            } else {
-                finalName = "Third-Party USB-PD Power Adapter (\(watts)W)"
-            }
-
-            if isApple {
-                adapterInfo = AdapterInfo(
-                    isConnected: true,
-                    watts: watts,
-                    isAppleOriginal: true,
-                    adapterName: finalName,
-                    vendor: "Apple Inc. (OEM)",
-                    cableDescription: "Apple USB-C / MagSafe Power Delivery Cable",
-                    isCableOriginal: true
-                )
-            } else {
-                let vendorName = manufacturer.isEmpty ? "Third-Party USB-PD" : manufacturer
-                adapterInfo = AdapterInfo(
-                    isConnected: true,
-                    watts: watts,
-                    isAppleOriginal: false,
-                    adapterName: finalName,
-                    vendor: vendorName,
-                    cableDescription: "Standard USB-C Charging Cable (Non-OEM)",
-                    isCableOriginal: false
-                )
-            }
+            adapterInfo = AdapterInfo(
+                isConnected: true, watts: reportedAdapterWatts,
+                adapterName: details?["Name"] as? String ?? details?["Description"] as? String ?? "Power adapter",
+                vendor: details?["Manufacturer"] as? String ?? "Unavailable"
+            )
         }
 
         let voltageMV = (battery?["Voltage"] as? Int) ?? (batteryData?["Voltage"] as? Int)

@@ -178,9 +178,9 @@ public struct ResourceOverview: View {
                 HStack {
                     Text("Memory pressure").foregroundStyle(.secondary)
                     Spacer()
-                    let pressure = store.memoryPressure ?? 0
-                    let color: Color = [1: .green, 2: .orange, 4: .red][pressure] ?? .gray
-                    Text([1: "Normal", 2: "Warning", 4: "Critical"][pressure] ?? "Unavailable")
+                    let level = store.memoryPressure.flatMap(MemoryPressureLevel.init(rawValue:))
+                    let color = level?.color ?? .gray
+                    Text(level?.label ?? "Unavailable")
                         .font(.callout.bold()).foregroundStyle(color).padding(.horizontal, 10).padding(.vertical, 3)
                         .background(color.opacity(0.14), in: Capsule())
                 }
@@ -533,6 +533,26 @@ private struct GraphicsOverview: View {
                 updated = Date()
                 try? await Task.sleep(for: .seconds(max(1, interval)))
             }
+        }
+    }
+}
+
+enum MemoryPressureLevel: Int {
+    case normal = 1, warning = 2, critical = 4
+
+    var label: String {
+        switch self {
+        case .normal: "Normal"
+        case .warning: "Warning"
+        case .critical: "Critical"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .normal: .green
+        case .warning: .orange
+        case .critical: .red
         }
     }
 }
