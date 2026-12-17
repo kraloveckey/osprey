@@ -26,6 +26,8 @@ public enum UpdateChecker {
     public static let issuesPageURL = URL(string: "https://github.com/kraloveckey/osprey/issues")!
     private static let apiLatestReleaseURL = URL(string: "https://api.github.com/repos/kraloveckey/osprey/releases/latest")!
 
+    static let archiveName = "Osprey-macOS-universal.zip"
+
     public static func checkLatestRelease() async -> (update: AppUpdateInfo?, error: String?) {
         var request = URLRequest(url: apiLatestReleaseURL, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/vnd.github.v3+json", forHTTPHeaderField: "Accept")
@@ -69,7 +71,7 @@ public enum UpdateChecker {
         }
         let version = tag.first?.lowercased() == "v" ? String(tag.dropFirst()) : tag
         let page = releasesPageURL.appendingPathComponent("tag").appendingPathComponent(tag)
-        let filename = "Osprey-macOS-arm64.zip"
+        let filename = archiveName
         let archive = releasesPageURL.appendingPathComponent("download")
             .appendingPathComponent(tag).appendingPathComponent(filename)
         let assets = json["assets"] as? [[String: Any]] ?? []
@@ -119,7 +121,7 @@ public enum UpdateChecker {
         do {
             let tag = downloadUrl.deletingLastPathComponent().lastPathComponent
             let expectedURL = releasesPageURL.appendingPathComponent("download")
-                .appendingPathComponent(tag).appendingPathComponent("Osprey-macOS-arm64.zip")
+                .appendingPathComponent(tag).appendingPathComponent(archiveName)
             guard downloadUrl == expectedURL else { throw URLError(.badURL) }
             progressHandler(.downloading)
             let (archive, response) = try await URLSession.shared.download(from: downloadUrl)
@@ -139,12 +141,16 @@ public enum UpdateChecker {
 
             progressHandler(.restarting)
             try swapApplications(target, replacement)
+            let previousPolicy = NSApp.activationPolicy()
+            NSApp.setActivationPolicy(.accessory)
             do {
                 let config = NSWorkspace.OpenConfiguration()
+                config.activates = false
                 config.createsNewApplicationInstance = true
                 config.allowsRunningApplicationSubstitution = false
                 _ = try await NSWorkspace.shared.openApplication(at: target, configuration: config)
             } catch {
+                NSApp.setActivationPolicy(previousPolicy)
                 do {
                     try swapApplications(target, replacement)
                 } catch {
@@ -168,6 +174,10 @@ public enum UpdateChecker {
               bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version,
               bundle.executableURL?.lastPathComponent == "Osprey" else {
             throw UpdateError("The archive does not contain the expected version of Osprey.app.")
+        }
+        let architectures = Set(bundle.executableArchitectures?.map { $0.intValue } ?? [])
+        guard architectures.isSuperset(of: [Int(CPU_TYPE_ARM64), Int(CPU_TYPE_X86_64)]) else {
+            throw UpdateError("The update does not contain a universal macOS app.")
         }
         try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], failure: "Osprey.app failed its code signature check.")
         return app

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 APP_NAME="Osprey"
 # Single source of truth for the version: Cargo.toml
@@ -10,30 +10,44 @@ CONTENTS="$APP_BUNDLE/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 
-echo "==> Building Rust CLI..."
 CLI_BUILD_DIR="${CARGO_TARGET_DIR:-target}"
-cargo build --release --bin osprey --target-dir "$CLI_BUILD_DIR"
+SWIFT_BUILD_DIR="${OSPREY_SWIFT_BUILD_DIR:-${TMPDIR:-/tmp}/osprey-macos-build}"
+swift_args=(--package-path macos --scratch-path "$SWIFT_BUILD_DIR" -c release)
+cli_bins=()
+case "${1:-}" in
+    --universal)
+        swift_args+=(--arch arm64 --arch x86_64)
+        for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --release --bin osprey --target "$target" --target-dir "$CLI_BUILD_DIR"
+            cli_bins+=("$CLI_BUILD_DIR/$target/release/osprey")
+        done
+        ;;
+    "")
+        cargo build --locked --release --bin osprey --target-dir "$CLI_BUILD_DIR"
+        cli_bins+=("$CLI_BUILD_DIR/release/osprey")
+        ;;
+    *) echo "Usage: $0 [--universal]" >&2; exit 2 ;;
+esac
 
-echo "==> Building Native Swift macOS App..."
-SWIFT_BUILD_DIR="${TMPDIR:-/tmp}/osprey-macos-build"
-rm -rf "$SWIFT_BUILD_DIR"
-(cd macos && swift build -c release --build-path "$SWIFT_BUILD_DIR")
+echo "==> Building native Swift macOS app..."
+swift build "${swift_args[@]}" --product Osprey
+swift_bin="$(swift build "${swift_args[@]}" --show-bin-path)/Osprey"
+test -x "$swift_bin"
 
 echo "==> Packaging $APP_NAME.app..."
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS" "$RESOURCES"
-
-# Copy Native Mach-O Executable
-SWIFT_FOUND=$(find "$SWIFT_BUILD_DIR" -name "Osprey" -type f ! -path "*/dSYM/*" | head -n 1)
-if [ -n "$SWIFT_FOUND" ] && [ -f "$SWIFT_FOUND" ]; then
-    cp "$SWIFT_FOUND" "$MACOS/Osprey"
+cp "$swift_bin" "$MACOS/Osprey"
+if [[ "${#cli_bins[@]}" == 2 ]]; then
+    xcrun lipo -create "${cli_bins[@]}" -output "$MACOS/osprey-cli"
+    for binary in "$MACOS/Osprey" "$MACOS/osprey-cli"; do
+        xcrun lipo "$binary" -verify_arch arm64
+        xcrun lipo "$binary" -verify_arch x86_64
+    done
+    codesign --force --sign - "$MACOS/osprey-cli"
 else
-    echo "Error: Swift executable Osprey not found in $SWIFT_BUILD_DIR"
-    exit 1
+    cp "${cli_bins[0]}" "$MACOS/osprey-cli"
 fi
-
-# Package the CLI produced by this build.
-cp "$CLI_BUILD_DIR/release/osprey" "$MACOS/osprey-cli"
 
 # Copy AppIcon.icns
 if [ -f "assets/AppIcon.icns" ]; then
@@ -59,7 +73,7 @@ cat <<EOF > "$CONTENTS/Info.plist"
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>11</string>
+    <string>12</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

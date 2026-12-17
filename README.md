@@ -15,13 +15,12 @@
 
 ## Platform support
 
-| System | Available in v1.2.1 | First launch |
+| System | Available in v1.2.2 | First launch |
 | --- | --- | --- |
-| macOS 14+ on Apple Silicon | Native desktop widget, menu bar and inspectors, plus CLI and browser dashboard | Open `Osprey.app` |
-| Intel MacBook or desktop Mac | macOS x86_64 CLI and browser dashboard | Run `osprey scan`, then `osprey widget` |
+| macOS 14+ on Apple Silicon or Intel | Native desktop widget, menu bar and inspectors, plus CLI and browser dashboard | Open `Osprey.app` |
 | GNU/Linux x86_64 or ARM64 | CLI and browser dashboard, including headless operation | Run `osprey scan`; on a server use [the SSH example](#headless-linux-over-ssh) |
 
-The screenshots below show the native macOS app. The CLI serves its own dashboard in a browser on all three platforms.
+The screenshots below show the native macOS app. The CLI serves its own dashboard in a browser on macOS and Linux.
 
 ## Visual Interface Tour
 
@@ -237,17 +236,17 @@ Pre-compiled standalone packages are available for macOS and Linux on [GitHub Re
 
 #### Which package should I download?
 
-Use `uname -m` to check the architecture of your current shell. On an Intel Mac it reports `x86_64`. An Apple Silicon Mac running Terminal under Rosetta can also report `x86_64`; use **About This Mac** to check the chip when choosing the desktop app.
+The desktop app is universal. For the standalone CLI, use `uname -m` to check the architecture of your current shell. On an Intel Mac it reports `x86_64`. An Apple Silicon Mac running Terminal under Rosetta can also report `x86_64`; use **About This Mac** to check the chip when choosing a CLI package.
 
 | System | Release file |
 | --- | --- |
-| Apple Silicon, native app and bundled CLI | `Osprey-macOS-arm64.zip` |
+| macOS 14+ on Intel or Apple Silicon, native app and bundled CLI | `Osprey-macOS-universal.zip` |
 | Apple Silicon, CLI only | `osprey-macos-arm64.tar.gz` |
 | Intel Mac, CLI | `osprey-macos-x86_64.tar.gz` |
 | GNU/Linux, `uname -m` reports `x86_64` | `osprey-linux-x86_64.tar.gz` |
 | GNU/Linux, `uname -m` reports `aarch64` or `arm64` | `osprey-linux-arm64.tar.gz` |
 
-For the native app, unzip the archive, drag `Osprey.app` to `/Applications` and open it. For the CLI, extract the archive matching your system. For example, on an **Intel MacBook**:
+On an Intel MacBook or Apple Silicon Mac, unzip `Osprey-macOS-universal.zip`, drag `Osprey.app` to `/Applications` and open it. Use **Check for Updates…** in the menu bar for subsequent releases. Sensor readings depend on what your Mac exposes. For the CLI, extract the archive matching your system. For example, on an **Intel MacBook**:
 
 ```bash
 tar -xzf osprey-macos-x86_64.tar.gz
@@ -296,7 +295,7 @@ Use the Osprey repository as a Homebrew tap:
 ```bash
 brew tap kraloveckey/osprey https://github.com/kraloveckey/osprey.git
 
-# Desktop app and bundled CLI on Apple Silicon
+# Desktop app and bundled CLI on Intel or Apple Silicon
 brew install --cask kraloveckey/osprey/osprey
 
 # Standalone CLI on macOS or Linux
@@ -309,7 +308,7 @@ The release includes `osprey-homebrew.tar.gz` with the formula and cask pinned t
 
 #### Prerequisites
 - CLI on macOS or Linux: use a current stable Rust toolchain with Cargo.
-- Native macOS app: macOS 14+ and Xcode with the macOS SDK. On an Intel Mac, build locally and rebuild from the desired tag for updates. The v1.2.1 in-app installer downloads the Apple Silicon archive.
+- Native macOS app: macOS 14+ and Xcode with the macOS SDK.
 
 ```bash
 git clone https://github.com/kraloveckey/osprey.git

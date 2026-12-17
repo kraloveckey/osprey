@@ -59,11 +59,13 @@ jobs:
       - name: Build and package Osprey.app
         run: |
           chmod +x scripts/bundle_app.sh
-          ./scripts/bundle_app.sh
-          (cd dist && ditto -c -k --keepParent Osprey.app ../Osprey-macOS-arm64.zip)
+          ./scripts/bundle_app.sh --universal
+          (cd dist && ditto -c -k --keepParent Osprey.app ../Osprey-macOS-universal.zip)
+          # Older update clients look up this exact filename.
+          cp Osprey-macOS-universal.zip Osprey-macOS-arm64.zip
 
       - name: Checksums
-        run: shasum -a 256 osprey-macos-*.tar.gz Osprey-macOS-arm64.zip > SHA256SUMS-macos.txt
+        run: shasum -a 256 osprey-macos-*.tar.gz Osprey-macOS-*.zip > SHA256SUMS-macos.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -72,6 +74,7 @@ jobs:
             osprey-macos-arm64.tar.gz
             osprey-macos-x86_64.tar.gz
             Osprey-macOS-arm64.zip
+            Osprey-macOS-universal.zip
             SHA256SUMS-macos.txt
           if-no-files-found: error
           overwrite: true

@@ -8,7 +8,7 @@ import IOKit
 /// every generation (M1 `Tp01/Tp05…`, M5 `Tp0X/Tp0O…`), so instead of a
 /// hardcoded per-generation table this scans the SMC key list once, keeps every
 /// `Tp…` sensor that reports a plausible temperature, and takes their median.
-/// Absent families (Intel Macs, sandboxed processes) simply yield `nil`.
+/// Intel CPU package sensors use TC0 keys and can report signed fixed-point values.
 ///
 /// No root or entitlement is required – a read-only `AppleSMC` connection is
 /// enough. Being a private API, it rules out App Store sandboxing, which does
@@ -53,7 +53,7 @@ public final class SMCTemperature {
         guard let keys = sensorKeys?[family] else { return nil }
 
         let values = keys.compactMap { key -> Float? in
-            guard let value = readTemperatureKey(key), value > 0, value < 130 else { return nil }
+            guard let value = readTemperatureKey(key, allowFixedPoint: true), value > 0, value < 130 else { return nil }
             return value
         }
         return Self.aggregate(values)
@@ -89,6 +89,11 @@ public final class SMCTemperature {
             guard family == "Tp" || family == "Tg" else { continue }
             if let value = readTemperatureKey(key), value > 0, value < 130 {
                 result[family, default: []].append(key)
+            }
+        }
+        if result["Tp"] == nil {
+            result["Tp"] = ["TC0P", "TC0D", "TC0E", "TC0F"].map(Self.fourCC).filter {
+                readTemperatureKey($0, allowFixedPoint: true) != nil
             }
         }
         return result

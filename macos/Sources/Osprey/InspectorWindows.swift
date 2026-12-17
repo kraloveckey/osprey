@@ -9,7 +9,16 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     private let history: UsageHistoryStore
     private var windows: [String: NSWindow] = [:]
 
-    init(store: MetricsStore, history: UsageHistoryStore) {
+    private let windowsChanged: () -> Void
+    var hasOpenWindows: Bool { !windows.isEmpty }
+
+    func contains(_ window: NSWindow) -> Bool {
+        guard let id = window.identifier?.rawValue else { return false }
+        return windows[id] === window
+    }
+
+    init(store: MetricsStore, history: UsageHistoryStore, windowsChanged: @escaping () -> Void) {
+        self.windowsChanged = windowsChanged
         self.store = store
         self.history = history
     }
@@ -38,6 +47,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         windows[id] = window
         window.identifier = .init(id)
         window.delegate = self
+        windowsChanged()
         window.center()
         window.setFrameAutosaveName("Osprey.Inspector." + id)
         window.makeKeyAndOrderFront(nil)
@@ -57,6 +67,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         guard let window = notification.object as? NSWindow, let id = window.identifier?.rawValue else { return }
         windows.removeValue(forKey: id)
         window.contentViewController = nil
+        windowsChanged()
     }
 
     static func installMainMenu() {

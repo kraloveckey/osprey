@@ -20,7 +20,7 @@ MAC_ARM=$(sha osprey-macos-arm64.tar.gz)
 MAC_X86=$(sha osprey-macos-x86_64.tar.gz)
 LINUX_X86=$(sha osprey-linux-x86_64.tar.gz)
 LINUX_ARM=$(sha osprey-linux-arm64.tar.gz)
-APP_ZIP=$(sha Osprey-macOS-arm64.zip)
+APP_ZIP=$(sha Osprey-macOS-universal.zip)
 
 BASE="https://github.com/kraloveckey/osprey/releases/download/v#{version}"
 
@@ -66,12 +66,11 @@ cask "osprey" do
   version "$VERSION"
   sha256 "$APP_ZIP"
 
-  url "https://github.com/kraloveckey/osprey/releases/download/v#{version}/Osprey-macOS-arm64.zip"
+  url "https://github.com/kraloveckey/osprey/releases/download/v#{version}/Osprey-macOS-universal.zip"
   name "Osprey"
   desc "Native hardware telemetry, system monitor & desktop HUD for macOS"
   homepage "https://github.com/kraloveckey/osprey"
 
-  depends_on arch: :arm64
   depends_on macos: ">= :sonoma"
 
   app "Osprey.app"

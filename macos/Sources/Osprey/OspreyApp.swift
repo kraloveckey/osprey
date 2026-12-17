@@ -38,15 +38,6 @@ private var isDraggingAllowed: Bool {
     !UserDefaults.standard.bool(forKey: WidgetSettings.positionLockedKey)
 }
 
-/// Identifies user-facing secondary inspector windows with a title bar (excluding status bar menus, popovers, and desktop HUD).
-private func isInspectorWindow(_ win: NSWindow) -> Bool {
-    guard !(win is DesktopWindow) else { return false }
-    guard win.styleMask.contains(.titled) else { return false }
-    guard !win.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-    guard win.canBecomeKey else { return false }
-    return win.isVisible || win.isMiniaturized
-}
-
 final class WidgetHostingView<Content: View>: NSHostingView<Content> {
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -69,7 +60,9 @@ final class DesktopWindow: NSWindow {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    private lazy var inspectors = InspectorWindows(store: store, history: usageHistory)
+    private lazy var inspectors = InspectorWindows(store: store, history: usageHistory) { [weak self] in
+        self?.updateDockVisibility()
+    }
     private var window: DesktopWindow?
     let store = MetricsStore()
     let usageHistory = UsageHistoryStore(persistence: .init())
@@ -176,55 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let win = notification.object as? NSWindow else { return }
-            if isInspectorWindow(win) {
-                let isFloating = UserDefaults.standard.bool(forKey: WidgetSettings.alwaysOnTopKey)
-                win.level = isFloating ? .floating : .normal
-                MainActor.assumeIsolated {
-                    self?.updateDockVisibility()
-                }
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeMainNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.updateDockVisibility()
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self?.updateDockVisibility()
-                }
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didMiniaturizeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.updateDockVisibility()
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didDeminiaturizeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.updateDockVisibility()
+                guard let win = notification.object as? NSWindow, self?.inspectors.contains(win) == true else { return }
+                win.level = UserDefaults.standard.bool(forKey: WidgetSettings.alwaysOnTopKey) ? .floating : .normal
             }
         }
 
@@ -239,20 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     NSApp.activate(ignoringOtherApps: true)
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                MainActor.assumeIsolated {
-                    self?.updateDockVisibility()
-                }
-            }
         }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification,
             object: nil,
             queue: .main
-        ) { _ in
-            for win in NSApp.windows where isInspectorWindow(win) {
-                win.level = .normal
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                for win in NSApp.windows where self?.inspectors.contains(win) == true {
+                    win.level = .normal
+                }
             }
         }
 
@@ -325,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func updateDockVisibility() {
-        let hasOpenInspectors = NSApp.windows.contains { isInspectorWindow($0) }
+        let hasOpenInspectors = inspectors.hasOpenWindows
         let targetPolicy: NSApplication.ActivationPolicy = hasOpenInspectors ? .regular : .accessory
         if NSApp.activationPolicy() != targetPolicy {
             let wasActive = NSApp.isActive
@@ -341,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 // pulling another application's windows to the foreground.
                 NSApp.activate(ignoringOtherApps: true)
                 DispatchQueue.main.async {
-                    guard !NSApp.windows.contains(where: isInspectorWindow) else { return }
+                    guard !self.inspectors.hasOpenWindows else { return }
                     NSApp.activate(ignoringOtherApps: true)
                 }
             }
@@ -350,12 +294,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         var restoredAny = false
-        for win in NSApp.windows where isInspectorWindow(win) && win.isMiniaturized {
+        for win in NSApp.windows where inspectors.contains(win) && win.isMiniaturized {
             win.deminiaturize(nil)
             restoredAny = true
         }
         if !restoredAny {
-            if let inspector = NSApp.windows.first(where: { isInspectorWindow($0) && $0.isVisible }) {
+            if let inspector = NSApp.windows.first(where: { inspectors.contains($0) && $0.isVisible }) {
                 inspector.makeKeyAndOrderFront(nil)
             }
         }

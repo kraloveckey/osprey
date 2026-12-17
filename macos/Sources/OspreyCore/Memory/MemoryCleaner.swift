@@ -51,7 +51,7 @@ public final class MemoryCleaner {
         try? await Task.sleep(nanoseconds: 200_000_000)
 
         let afterAvail = readAvailableMemory()
-        let reclaimed = afterAvail > beforeAvail ? (afterAvail - beforeAvail) : 512 * 1024 * 1024
+        let reclaimed = afterAvail > beforeAvail ? (afterAvail - beforeAvail) : 0
         let duration = CFAbsoluteTimeGetCurrent() - t0
 
         return ReclaimResult(
@@ -71,7 +71,8 @@ public final class MemoryCleaner {
             }
         }
         guard kr == KERN_SUCCESS else { return 0 }
-        let pageSize: UInt64 = 16384 // Apple Silicon page size is 16 KB
-        return UInt64(vmStat.free_count + vmStat.inactive_count) * pageSize
+        var pageSize: vm_size_t = 0
+        guard host_page_size(mach_host_self(), &pageSize) == KERN_SUCCESS else { return 0 }
+        return (UInt64(vmStat.free_count) + UInt64(vmStat.inactive_count)) * UInt64(pageSize)
     }
 }
