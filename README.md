@@ -9,9 +9,19 @@
 [![CI](https://github.com/kraloveckey/osprey/actions/workflows/ci.yml/badge.svg)](https://github.com/kraloveckey/osprey/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey?style=flat-square)](#platform-support)
-[![Language: Rust](https://img.shields.io/badge/language-Rust%201.80+-orange.svg?style=flat-square)](https://www.rust-lang.org/)
+[![Language: Rust](https://img.shields.io/badge/language-Rust-orange.svg?style=flat-square)](https://www.rust-lang.org/)
 
 ---
+
+## Platform support
+
+| System | Available in v1.2.1 | First launch |
+| --- | --- | --- |
+| macOS 14+ on Apple Silicon | Native desktop widget, menu bar and inspectors, plus CLI and browser dashboard | Open `Osprey.app` |
+| Intel MacBook or desktop Mac | macOS x86_64 CLI and browser dashboard | Run `osprey scan`, then `osprey widget` |
+| GNU/Linux x86_64 or ARM64 | CLI and browser dashboard, including headless operation | Run `osprey scan`; on a server use [the SSH example](#headless-linux-over-ssh) |
+
+The screenshots below show the native macOS app. The CLI serves its own dashboard in a browser on all three platforms.
 
 ## Visual Interface Tour
 
@@ -227,28 +237,57 @@ Pre-compiled standalone packages are available for macOS and Linux on [GitHub Re
 
 #### Which package should I download?
 
-| Release File | Operating System | Architecture | What is inside & How to use |
-| :--- | :--- | :--- | :--- |
-| **`Osprey-macOS-arm64.zip`** | **macOS 14+** | **Apple Silicon (M1 / M2 / M3 / M4 / M5)** | **Full native macOS desktop app (`Osprey.app`)**.<br>Includes the floating desktop HUD widget, menu bar status item, visual inspectors (S.M.A.R.T., Battery, Thermals, Network, Processes, Disk Cleaner, Storage Benchmark), and bundled CLI tool.<br>👉 **Installation:** Download, double-click to unzip, and drag `Osprey.app` into your `/Applications` folder. |
-| **`osprey-macos-arm64.tar.gz`** | **macOS** | **Apple Silicon (aarch64)** | **Standalone terminal CLI binary (`osprey`)**.<br>Designed for terminal telemetry, background scripts, cron jobs, and interactive `osprey top` monitoring without launching the GUI desktop app.<br>👉 **Installation:** `tar -xzvf osprey-macos-arm64.tar.gz && sudo mv osprey /usr/local/bin/` |
-| **`osprey-macos-x86_64.tar.gz`** | **macOS** | **Intel (x86_64)** | **Standalone terminal CLI binary (`osprey`)**.<br>For older Intel-based Mac machines.<br>👉 **Installation:** `tar -xzvf osprey-macos-x86_64.tar.gz && sudo mv osprey /usr/local/bin/` |
-| **`osprey-linux-x86_64.tar.gz`** | **Linux** | **x86_64 (GNU/Linux)** | **Standalone terminal CLI binary (`osprey`)**.<br>For Linux distributions (Ubuntu, Debian, Fedora, Arch, CentOS, openSUSE, etc.). Provides NVMe/ATA S.M.A.R.T. health (via `smartctl`), CPU temperature from hwmon, battery health, and system telemetry in the terminal.<br>👉 **Installation:** `tar -xzvf osprey-linux-x86_64.tar.gz && sudo mv osprey /usr/local/bin/` |
-| **`osprey-linux-arm64.tar.gz`** | **Linux** | **arm64 / aarch64 (GNU/Linux)** | Same CLI for ARM machines (Raspberry Pi 4/5 with 64-bit OS, Ampere/Graviton servers, Linux VMs on Apple Silicon).<br>👉 **Installation:** `tar -xzvf osprey-linux-arm64.tar.gz && sudo mv osprey /usr/local/bin/` |
+Use `uname -m` to check the architecture of your current shell. On an Intel Mac it reports `x86_64`. An Apple Silicon Mac running Terminal under Rosetta can also report `x86_64`; use **About This Mac** to check the chip when choosing the desktop app.
 
-#### One-Liner Quick CLI Installation:
+| System | Release file |
+| --- | --- |
+| Apple Silicon, native app and bundled CLI | `Osprey-macOS-arm64.zip` |
+| Apple Silicon, CLI only | `osprey-macos-arm64.tar.gz` |
+| Intel Mac, CLI | `osprey-macos-x86_64.tar.gz` |
+| GNU/Linux, `uname -m` reports `x86_64` | `osprey-linux-x86_64.tar.gz` |
+| GNU/Linux, `uname -m` reports `aarch64` or `arm64` | `osprey-linux-arm64.tar.gz` |
 
-**macOS (Apple Silicon):**
+For the native app, unzip the archive, drag `Osprey.app` to `/Applications` and open it. For the CLI, extract the archive matching your system. For example, on an **Intel MacBook**:
+
 ```bash
-curl -sSL https://github.com/kraloveckey/osprey/releases/latest/download/osprey-macos-arm64.tar.gz | tar -xz && sudo mv osprey /usr/local/bin/
-osprey scan
+tar -xzf osprey-macos-x86_64.tar.gz
+./osprey --version
+./osprey scan
+./osprey widget
 ```
 
-**Linux (x86_64 or arm64 – picked automatically):**
+On **Linux**, use the same commands with the Linux archive in the first line. To install the extracted binary for your account, run `install -d "$HOME/.local/bin" && install -m 755 ./osprey "$HOME/.local/bin/osprey"`. The examples below use `osprey` on your `PATH`. You can also run `./osprey` from the extraction directory.
+
+To fetch the latest CLI archive directly, set `package` to the filename from the table and run:
+
 ```bash
-ARCH=$(uname -m | sed 's/aarch64/arm64/')
-curl -sSL "https://github.com/kraloveckey/osprey/releases/latest/download/osprey-linux-${ARCH}.tar.gz" | tar -xz && sudo mv osprey /usr/local/bin/
-osprey scan
+package=osprey-macos-x86_64.tar.gz
+curl -fLO "https://github.com/kraloveckey/osprey/releases/latest/download/$package" &&
+  tar -xzf "$package" osprey &&
+  ./osprey --version
 ```
+
+#### Reading disk and battery data
+
+Run `osprey list` to find a disk identifier on the current machine. Typical examples are `osprey info disk0` on macOS and `osprey info nvme0n1` or `osprey info sda` on Linux. Linux reads disk inventory from `/sys/block` and uses `lsblk` for partition details. For detailed S.M.A.R.T. attributes, install `smartmontools` if needed. If device access is denied, retry just the disk command with elevated privileges, for example `sudo ./osprey info nvme0n1` from the extraction directory.
+
+On a Linux laptop, `osprey battery` reads the system battery under `/sys/class/power_supply`. The available fields depend on the driver. A desktop or VM can report no battery, and a VM may expose only a virtual disk without the host drive's S.M.A.R.T. data.
+
+#### Headless Linux over SSH
+
+On the server, start the dashboard in one terminal and leave it running:
+
+```bash
+osprey widget --no-open
+```
+
+On your workstation, open a second terminal and forward a local port over SSH. Replace `user@server` with your SSH destination:
+
+```bash
+ssh -N -L 14242:127.0.0.1:4242 user@server
+```
+
+Open `http://127.0.0.1:14242` on the workstation. Osprey listens on the server’s loopback address by default. Press Ctrl-C in each terminal to stop the tunnel and dashboard. For a terminal-only session, use `osprey top` or capture a snapshot with `osprey json > osprey.json`.
 
 ### Option 2: Homebrew (macOS, CLI also on Linux)
 
@@ -269,82 +308,86 @@ The release includes `osprey-homebrew.tar.gz` with the formula and cask pinned t
 ### Option 3: Build from Source
 
 #### Prerequisites
-- macOS 14+ (Apple Silicon or Intel) or Linux (x86_64 / aarch64)
-- Rust 1.80+ (`cargo`) and Xcode 15+ (for macOS app bundle)
+- CLI on macOS or Linux: use a current stable Rust toolchain with Cargo.
+- Native macOS app: macOS 14+ and Xcode with the macOS SDK. On an Intel Mac, build locally and rebuild from the desired tag for updates. The v1.2.1 in-app installer downloads the Apple Silicon archive.
 
 ```bash
 git clone https://github.com/kraloveckey/osprey.git
 cd osprey
+cargo build --locked --release
+./target/release/osprey --version
+```
 
-# Build native macOS app bundle (dist/Osprey.app):
+For the native desktop app, run these additional commands on the target Mac:
+
+```bash
 make app
 open dist/Osprey.app
-
-# Or compile optimized standalone Rust CLI binary (target/release/osprey):
-cargo build --release
 ```
 
 ---
 
 ## CLI Usage Cheatsheet
 
+For a source build, replace `osprey` with `./target/release/osprey`.
+
 ### 1. High-Level System & Hardware Scan
 Display the unified system header, CPU, memory, disk, network, power, physical drive S.M.A.R.T. status, and top processes:
 ```bash
-./target/release/osprey scan
+osprey scan
 ```
 
 ### 2. Live Updating Terminal Monitor (`top` Mode)
 Launch interactive terminal monitoring refreshed every 1 second with live bars and status indicators:
 ```bash
-./target/release/osprey top
+osprey top
 ```
 
 ### 3. Detailed S.M.A.R.T. Telemetry for Specific Disk
 Inspect detailed S.M.A.R.T. attributes and health registers for an internal or external drive:
 ```bash
-./target/release/osprey info disk0
+osprey info disk0
 ```
 
 ### 4. Battery Health & Degradation Telemetry
 Display cycle count, full charge capacity vs. design capacity, pack voltage, and charging state:
 ```bash
-./target/release/osprey battery
+osprey battery
 ```
 
 ### 5. Standardized Diagnostics Text Report
 Export a diagnostics report matching standardized storage diagnostics specifications:
 ```bash
-./target/release/osprey report > disk_health_report.txt
+osprey report > disk_health_report.txt
 ```
 
 ### 6. System Degradation Check & Desktop Notification
 Check whether the system needs attention and send a desktop notification (macOS Notification Center, or `notify-send` on Linux):
 ```bash
-./target/release/osprey notify
+osprey notify
 ```
 - **macOS:** swap paged to the SSD, long uptime, low boot-volume space, an oversized WindowServer.
 - **Linux:** disk-backed swap relative to RAM, nearly full zram, low root-filesystem space, and pending updates that need a reboot (`/var/run/reboot-required`). Long uptime alone is not flagged, and memory/disk pressure is reported as "free resources", not "reboot".
 - Exit code: `0` all good, `1` advisory, `2` reboot recommended, so it works from cron or a systemd timer on headless machines.
 
-### 7. Machine-Readable JSON Telemetry Stream
+### 7. Machine-Readable JSON Snapshot
 Output full structured telemetry for pipeline ingestion or monitoring integrations:
 ```bash
-./target/release/osprey json
+osprey json
 ```
 
-### 8. Native Floating Desktop HUD Widget
+### 8. Browser Dashboard
 Launch the local dashboard server (macOS: opens as an app-style window in Chrome/Brave if installed, otherwise the default browser; Linux: opens the default browser via `xdg-open`). The server binds to `127.0.0.1` by default and sends no CORS headers, so other websites cannot read your telemetry:
 ```bash
-./target/release/osprey widget
+osprey widget
 # or simply:
-./target/release/osprey
+osprey
 ```
 
 Available widget options:
 - `--port <PORT>`: Specify local port (default: 4242).
 - `--host <HOST>`: Specify bind address (default: 127.0.0.1).
-- `--no-open`: Run server in background without launching widget window.
+- `--no-open`: Keep the server in the foreground without opening a browser.
 
 ### 9. Build Standalone macOS .app Bundle
 Compile and assemble `dist/Osprey.app` with native Retina icon:

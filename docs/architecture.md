@@ -31,9 +31,8 @@ flowchart TD
     end
 
     subgraph TargetOS ["3. Operating System Interfaces"]
-        LinuxSys["Linux Kernel (/proc, /sys, smartmontools, nvme-cli)"]
+        LinuxSys["Linux (/proc, /sys, lsblk, smartctl)"]
         MacSys["macOS Subsystems (Mach host_statistics, sysctl, IOKit, SMC, PMU)"]
-        WinSys["Windows APIs (IOCTL_STORAGE_QUERY_PROPERTY)"]
     end
 
     TargetOS --> CoreEngine
@@ -45,24 +44,24 @@ flowchart TD
 
 | Component | Language | Rationale |
 | :--- | :--- | :--- |
-| **Telemetry Core** | **Rust 1.80+** | Zero-cost abstractions, memory safety, predictable microsecond latency, zero garbage collection pauses, and seamless compilation across Linux (`x86_64`, `aarch64`), macOS, and Windows. |
+| **Telemetry Core** | **Rust** | Shares the CLI, browser dashboard and report formats across macOS and Linux, with platform-specific collectors for hardware data. |
 | **macOS Client** | **Swift 6 & SwiftUI** | First-party integration with Apple Human Interface Guidelines (HIG), native Cocoa `NSWindow` layering (Desktop wallpaper level vs Floating window level), `MenuBarExtra`, and direct IOKit / PMU power integration without bridge overhead. |
 
 ---
 
-## 2. Cross-Platform Engine (Linux & Windows Support)
+## 2. Platform collectors
 
-While the desktop floating widget is tailored for macOS, the **Rust telemetry engine (`src/`)** is 100% cross-platform and operates standalone in headless environments, cloud instances, and Linux servers:
+The Rust CLI runs on macOS and Linux. Both builds embed the browser dashboard. See the [platform guide](../README.md#platform-support) for release packages and first-run commands.
 
-### Linux Implementation
-* **Memory & Swap**: Reads `/proc/meminfo` and `/proc/vmstat` to compute active memory, cache pages, dirty buffers, and swap thrashing.
-* **Process Tracking**: Reads `/proc/[pid]/stat` and `/proc/[pid]/status` for low-overhead per-process CPU and RSS footprint without spawning external shell utilities.
-* **Storage S.M.A.R.T.**: Communicates via direct Linux `ioctl` calls or queries standard kernel `sysfs` NVMe interfaces (`/sys/class/nvme/`).
-* **Power & Battery**: Discovers battery controllers via `/sys/class/power_supply/BAT*`.
-* **Headless Monitoring**: Runs as a background systemd daemon (`osprey daemon`), continuously monitoring thresholds and dispatching alerts to Telegram, Discord, and Slack webhooks.
+| Reading | Linux data source |
+| --- | --- |
+| CPU, processes and memory | `sysinfo` samples utilization, memory and process data. The collector also reads `/proc/meminfo` and `/proc/swaps` for memory and swap details. |
+| Drives and partitions | The scanner enumerates `/sys/block`, skips devices such as loop and zram, and queries `lsblk` for partition details. |
+| S.M.A.R.T. | The optional `smartctl` executable returns JSON attributes for accessible drives supported by the driver or USB bridge. |
+| Battery | The collector searches `/sys/class/power_supply` for a present system battery and reads the fields provided by its driver. |
+| Network | The collector reads `/proc/net/route` for the default IPv4 interface and looks up its addresses through `sysinfo`. |
 
-### Windows Implementation
-* Implements `IOCTL_STORAGE_QUERY_PROPERTY` and `SMART_RCV_DRIVE_DATA` via `windows-sys` crate for NVMe log page 0x02 decoding.
+The macOS CLI enumerates disks through `diskutil` and uses `smartctl` for detailed readings when available. The SwiftUI desktop client is a separate macOS application. The Linux CLI can serve the browser dashboard with `osprey widget --no-open` or run a one-shot advisory check with `osprey notify`.
 
 ---
 
