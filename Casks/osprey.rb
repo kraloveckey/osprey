@@ -1,6 +1,6 @@
 cask "osprey" do
-  version "1.0.0"
-  sha256 :no_check
+  version "1.2.1"
+  sha256 "80e4da4c3b611ccfced95fa215b873bebb999e78f34b40c176cb988dc9fd484a"
 
   url "https://github.com/kraloveckey/osprey/releases/download/v#{version}/Osprey-macOS-arm64.zip"
   name "Osprey"
