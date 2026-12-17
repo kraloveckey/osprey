@@ -14,7 +14,7 @@ use crate::engine::{battery, export, scan_all_disks, system};
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_CSS: &str = include_str!("../web/css/app.css");
 const APP_JS: &str = include_str!("../web/js/app.js");
-const LOGO_PNG: &[u8] = include_bytes!("../web/assets/logo.png");
+const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
 
 pub async fn start_server(host: &str, port: u16, open_browser: bool) -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
